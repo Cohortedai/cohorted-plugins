@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted Stop Listening"
+  short_description: "Stop listening in this chat"
+policy:
+  allow_implicit_invocation: false

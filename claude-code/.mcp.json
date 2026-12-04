@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "cohorted": {
+      "type": "http",
+      "url": "https://cohorted-ai-staging.vercel.app/mcp"
+    }
+  }
+}

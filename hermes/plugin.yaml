@@ -1,0 +1,16 @@
+name: cohorted
+label: Cohorted
+version: 0.6.0
+description: Use Cohorted.ai in local Hermes Agent sessions.
+kind: standalone
+requires_hermes: ">=0.23.4"
+provides_hooks:
+  - on_session_reset
+  - on_session_finalize
+  - on_session_delete
+  - pre_llm_call
+  - post_llm_call
+  - on_session_end
+  - pre_tool_call
+  - post_tool_call
+  - post_compaction

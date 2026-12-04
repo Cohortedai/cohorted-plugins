@@ -1,0 +1,9 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "cohorted": {
+      "type": "streamable-http",
+      "url": "https://cohorted-ai-staging.vercel.app/mcp"
+    }
+  }
+}

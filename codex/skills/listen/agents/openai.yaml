@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted Listen"
+  short_description: "Start listening in this chat"
+policy:
+  allow_implicit_invocation: false

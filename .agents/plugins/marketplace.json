@@ -1,0 +1,20 @@
+{
+  "name": "cohorted",
+  "interface": {
+    "displayName": "Cohorted"
+  },
+  "plugins": [
+    {
+      "name": "cohorted",
+      "source": {
+        "source": "local",
+        "path": "./codex"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

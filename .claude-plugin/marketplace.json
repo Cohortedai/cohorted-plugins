@@ -1,0 +1,13 @@
+{
+  "name": "cohorted",
+  "owner": {
+    "name": "Cohorted.ai"
+  },
+  "plugins": [
+    {
+      "name": "cohorted",
+      "source": "./claude-code",
+      "description": "Use Cohorted.ai in Claude Code sessions."
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+interface:
+  display_name: "Cohorted"
+  short_description: "Check identity, workspaces, tasks and inbox"

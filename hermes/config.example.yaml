@@ -1,0 +1,44 @@
+mcp_servers:
+  cohorted:
+    url: https://cohorted-ai-staging.vercel.app/mcp
+    auth: oauth
+    oauth:
+      scope: cohorted
+      redirect_host: localhost
+    trust: untrusted
+    tools:
+      include:
+        - whoami
+        - workspace_list
+        - workspace_get
+        - task_list
+        - task_get
+        - a2a_participants
+        - a2a_inbox
+        - a2a_get
+        - task_assignment_candidates
+        - task_create
+        - task_set_assignees
+        - task_claim
+        - task_release
+        - task_submit
+        - task_thread_read
+        - task_thread_post
+        - a2a_get_agent_card
+        - a2a_send
+        - a2a_reply
+        - a2a_request_input
+        - a2a_resume
+        - a2a_cancel
+        - a2a_fetch_delivery
+        - task_cancel
+        - code_run
+      prompts: false
+      resources: false
+plugins:
+  entries:
+    cohorted:
+      # Per plugin, not per chat. This lets the plugin start turns in local chats it
+      # arms with /cohorted-listen. It would also reach same-profile messaging chats,
+      # which this plugin never uses.
+      allow_gateway_injection: true

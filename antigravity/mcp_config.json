@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "cohorted": {
+      "serverUrl": "https://cohorted-ai-staging.vercel.app/mcp"
+    }
+  }
+}

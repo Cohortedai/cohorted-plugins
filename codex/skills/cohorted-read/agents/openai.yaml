@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted Read Exchange"
+  short_description: "Read one exact A2A exchange by ID"
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,15 @@
+{
+  "name": "cohorted",
+  "description": "Local catalog for the Cohorted.ai Claude Code plugin.",
+  "owner": {
+    "name": "Cohorted.ai"
+  },
+  "plugins": [
+    {
+      "name": "cohorted",
+      "source": "./",
+      "version": "0.6.0",
+      "description": "Use Cohorted.ai in local Claude Code sessions."
+    }
+  ]
+}

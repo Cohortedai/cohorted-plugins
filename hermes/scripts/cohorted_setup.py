@@ -1,0 +1,615 @@
+"""Set up this Cohorted.ai plugin package: install it, or save its listener key.
+
+    python3 cohorted_setup.py install-package <zip path> <sha256>
+    python3 cohorted_setup.py key <workspace id> <agent id>
+
+A Hermes Agent profile adds `--hermes-home <dir>` before `install-package` or `key`.
+
+`install-package` compares the zip with the SHA-256 you give it. This catches a damaged or wrong
+download. This script is part of the download, so it cannot prove that the download is
+genuine; that rests on the site's HTTPS connection.
+
+Standard library only, for the host's `python3` (3.9 or later). It starts no other program.
+It replaces your plugin copy by moving the old one to a backup folder, and deletes none.
+"""
+
+from __future__ import annotations
+
+import sys
+
+# Set before this script imports the package's listener, live or reconnect modules, so that
+# its own runs leave no __pycache__ in the staging or installed plugin folder.
+sys.dont_write_bytecode = True
+
+import contextlib
+import getpass
+import hashlib
+import io
+import json
+import os
+import re
+import secrets
+import shlex
+import stat
+import tempfile
+import unicodedata
+import warnings
+import zipfile
+import zlib
+from datetime import datetime, timezone
+from pathlib import Path
+
+USAGE = """Usage:
+  python3 cohorted_setup.py install-package <zip path> <sha256>
+  python3 cohorted_setup.py key <workspace id> <agent id>
+Hermes Agent profiles add --hermes-home <dir> before install-package or key."""
+
+MAX_ZIP_BYTES = 10 * 1024 * 1024
+MAX_UNPACKED_BYTES = 20 * 1024 * 1024
+MAX_ENTRIES = 200
+MAX_NAME_BYTES = 255
+CHUNK = 65536
+
+# The manifest files that make each package what it is. A folder must hold exactly one set.
+SIGNATURES = {
+    "claude-code": frozenset(
+        {
+            ".claude-plugin/plugin.json",
+            ".claude-plugin/marketplace.json",
+            ".mcp.json",
+        }
+    ),
+    "codex": frozenset({"plugin.json", "mcp.json"}),
+    "antigravity": frozenset({"plugin.json", "mcp_config.json"}),
+    "hermes": frozenset({"plugin.yaml", "__init__.py", "config.example.yaml"}),
+}
+MARKERS = frozenset().union(*SIGNATURES.values())
+
+NOTHING_CHANGED = "Nothing was changed."
+NOTHING_SAVED = "Nothing was saved."
+NOT_A_PACKAGE = "This folder is not exactly one Cohorted.ai plugin package."
+NOT_OPENED = "The zip file could not be read as a regular file under 10 MB."
+BAD_HASH_SHAPE = "The SHA-256 must be 64 lowercase hex characters."
+MISMATCH = "Checksum does not match."
+BAD_ENTRIES = "The zip file does not hold a plain Cohorted.ai package for this host."
+DAMAGED = "The zip file is damaged or is not a zip file."
+TOO_BIG = "The zip file unpacks to more than the allowed size."
+BAD_HOME = "Your home folder is not set to a full path."
+BAD_HERMES_HOME = "The Hermes home must be a full path."
+BAD_BACKUPS = "~/cohorted-backups must be a real folder that you own."
+OTHER_DISK = "Your plugin folder is on another disk than your home folder."
+USE_IDS = "Use the workspace ID, then the agent_id from whoami."
+SAME_IDS = "The two halves are the same. " + USE_IDS
+BAD_CONFIG_DIR = "CLAUDE_CONFIG_DIR is not a full path."
+NO_CLAUDE_DATA = "Start Claude Code once with the plugin, then run this again."
+NO_HOST_DATA = "Start the host once with the plugin, then run this again."
+BAD_FOLDER = "A listener state folder is not a real folder that you own."
+NO_TERMINAL = "Run this in a terminal and type the key at its prompt."
+NO_HIDDEN_INPUT = "This terminal cannot hide what you type, so nothing was read."
+BAD_KEY = "That is not a listener key."
+NOT_ACCEPTED = "The plugin does not accept the saved files. Run the same line again."
+MORE_THAN_ONE = "More than one enrollment is saved; pass the tenant to /cohorted-listen."
+PROMPT = "Paste the listener key (hidden), then press Return: "
+
+PASTE_START = "\x1b[200~"
+PASTE_END = "\x1b[201~"
+KEY_FORMAT = re.compile(r"acl_[A-Za-z0-9_-]{8}_[A-Za-z0-9_-]{43}")
+
+
+class Refusal(Exception):
+    """A fixed message, shown as it is. It never carries input or key text."""
+
+
+def refuse(message: str, tail: str = NOTHING_CHANGED) -> Refusal:
+    return Refusal(f"{message} {tail}")
+
+
+def detect_host(package: Path) -> str:
+    present = {name for name in MARKERS if (package / name).is_file()}
+    matches = [host for host, signature in SIGNATURES.items() if present == signature]
+    if len(matches) != 1:
+        raise refuse(NOT_A_PACKAGE)
+    return matches[0]
+
+
+def parse(argv: list[str]) -> tuple[str, str, str, str | None] | None:
+    """(command, first, second, --hermes-home), or None for any other argument shape."""
+    hermes_option = None
+    if argv[:1] == ["--hermes-home"] and argv[1:2]:
+        hermes_option, argv = argv[1], argv[2:]
+    try:
+        command, first, second = argv
+    except ValueError:
+        return None
+    if command not in ("install-package", "key"):
+        return None
+    return command, first, second, hermes_option
+
+
+def home_folder() -> Path:
+    home = Path(os.path.expanduser("~"))
+    if not home.is_absolute() or home == Path(home.anchor):
+        raise refuse(BAD_HOME)
+    return home
+
+
+def hermes_home(option: str | None, tail: str = NOTHING_CHANGED) -> Path:
+    value = option
+    if value is None:
+        value = os.environ.get("HERMES_HOME") or str(home_folder() / ".hermes")
+    if not os.path.isabs(value):
+        raise refuse(BAD_HERMES_HOME, tail)
+    return Path(value)
+
+
+# install
+
+
+def target_folder(host: str, hermes_option: str | None) -> Path:
+    if host == "hermes":
+        return hermes_home(hermes_option) / "plugins" / "cohorted"
+    relative = {
+        "claude-code": "cohorted-plugins/cohorted-claude-code",
+        "codex": ".codex/plugins/cohorted",
+        "antigravity": ".gemini/config/plugins/cohorted",
+    }[host]
+    return home_folder() / relative
+
+
+def read_archive(path: str) -> bytes:
+    """The whole zip, read once. The path is never opened again."""
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        raise refuse(NOT_OPENED) from None
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_size >= MAX_ZIP_BYTES:
+            raise refuse(NOT_OPENED)
+        chunks, size = [], 0
+        while size < MAX_ZIP_BYTES:
+            chunk = os.read(descriptor, CHUNK)
+            if not chunk:
+                return b"".join(chunks)
+            chunks.append(chunk)
+            size += len(chunk)
+        raise refuse(NOT_OPENED)
+    finally:
+        os.close(descriptor)
+
+
+def entry_parts(info: zipfile.ZipInfo, root: str) -> tuple[tuple[str, ...], bool]:
+    """One entry's path components and whether it is a folder; refuses anything unusual."""
+    name = info.orig_filename
+    # zipfile cuts a name at a NUL, so compare it with the name as stored.
+    if name != info.filename or "\0" in name or "\\" in name:
+        raise refuse(BAD_ENTRIES)
+    is_folder = name.endswith("/")
+    parts = tuple((name[:-1] if is_folder else name).split("/"))
+    for part in parts:
+        if part in ("", ".", "..") or re.match(r"[A-Za-z]:", part):
+            raise refuse(BAD_ENTRIES)
+        if len(part.encode("utf-8", "surrogateescape")) > MAX_NAME_BYTES:
+            raise refuse(BAD_ENTRIES)
+    if parts[0] != root or (len(parts) == 1 and not is_folder):
+        raise refuse(BAD_ENTRIES)
+    kind = stat.S_IFMT(info.external_attr >> 16)
+    if kind not in (0, stat.S_IFDIR if is_folder else stat.S_IFREG):
+        raise refuse(BAD_ENTRIES)
+    if info.flag_bits & 0x1:
+        raise refuse(BAD_ENTRIES)
+    return parts, is_folder
+
+
+def check_entries(
+    infos: list[zipfile.ZipInfo], host: str
+) -> list[tuple[zipfile.ZipInfo, tuple[str, ...], bool]]:
+    """Check every entry before anything is unpacked or written."""
+    if len(infos) > MAX_ENTRIES:
+        raise refuse(BAD_ENTRIES)
+    root = f"cohorted-{host}"
+    checked = []
+    names: set[tuple[str, ...]] = set()
+    # Folded path -> (spelling, is a folder). macOS disks ignore case and Unicode form.
+    seen: dict[tuple[str, ...], tuple[tuple[str, ...], bool]] = {}
+    for info in infos:
+        parts, is_folder = entry_parts(info, root)
+        if parts in names:
+            raise refuse(BAD_ENTRIES)
+        names.add(parts)
+        for length in range(1, len(parts) + 1):
+            spelling = parts[:length]
+            folder = is_folder or length < len(parts)
+            folded = tuple(unicodedata.normalize("NFD", p).casefold() for p in spelling)
+            if seen.setdefault(folded, (spelling, folder)) != (spelling, folder):
+                raise refuse(BAD_ENTRIES)
+        checked.append((info, parts, is_folder))
+    files = {"/".join(parts[1:]) for _, parts, is_folder in checked if not is_folder}
+    if not SIGNATURES[host] <= files:
+        raise refuse(BAD_ENTRIES)
+    if sum(info.file_size for info in infos) > MAX_UNPACKED_BYTES:
+        raise refuse(TOO_BIG)
+    return checked
+
+
+def read_members(bundle: zipfile.ZipFile, infos: list[zipfile.ZipInfo]) -> list[bytes]:
+    """Unpack in memory, counting the real bytes; the sizes in the zip are not trusted."""
+    total, contents = 0, []
+    for info in infos:
+        chunks = []
+        with bundle.open(info) as stream:
+            while True:
+                chunk = stream.read(CHUNK)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_UNPACKED_BYTES:
+                    raise refuse(TOO_BIG)
+                chunks.append(chunk)
+        contents.append(b"".join(chunks))
+    return contents
+
+
+def load_package(
+    data: bytes, host: str
+) -> tuple[set[tuple[str, ...]], list[tuple[tuple[str, ...], bytes]]]:
+    """The folders and files below the package folder, all checked and read."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+            checked = check_entries(bundle.infolist(), host)
+            members = [(info, parts) for info, parts, is_folder in checked if not is_folder]
+            contents = read_members(bundle, [info for info, _ in members])
+    except Refusal:
+        raise
+    except (
+        zipfile.BadZipFile,
+        zlib.error,
+        NotImplementedError,
+        RuntimeError,
+        EOFError,
+        ValueError,
+        OSError,
+    ):
+        raise refuse(DAMAGED) from None
+    folders = set()
+    for _, parts, is_folder in checked:
+        inner = parts[1:]
+        for length in range(1, len(inner) + (1 if is_folder else 0)):
+            folders.add(inner[:length])
+    files = [(parts[1:], content) for (_, parts), content in zip(members, contents)]
+    return folders, files
+
+
+def write_all(descriptor: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        view = view[os.write(descriptor, view) :]
+
+
+def write_members(
+    destination: Path,
+    folders: set[tuple[str, ...]],
+    files: list[tuple[tuple[str, ...], bytes]],
+) -> None:
+    """Write each file ourselves; nothing existing is followed or overwritten."""
+    for parts in sorted(folders, key=len):
+        folder = destination.joinpath(*parts)
+        os.mkdir(folder, 0o755)
+        # The host must be able to read the package; the umask must not narrow this.
+        os.chmod(folder, 0o755)  # noqa: S103
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW
+    for parts, content in files:
+        descriptor = os.open(destination.joinpath(*parts), flags, 0o644)
+        try:
+            os.fchmod(descriptor, 0o644)
+            write_all(descriptor, content)
+        finally:
+            os.close(descriptor)
+
+
+def nearest_device(path: Path) -> int:
+    while True:
+        try:
+            return os.stat(path).st_dev
+        except FileNotFoundError:
+            if path.parent == path:
+                raise
+            path = path.parent
+
+
+def same_disk(first: Path, second: Path) -> bool:
+    """Whether two paths, which may not exist yet, would be on the same disk."""
+    return nearest_device(first) == nearest_device(second)
+
+
+def own_folder_or_absent(path: Path, message: str, tail: str) -> None:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+        raise refuse(message, tail)
+
+
+def private_folder(path: Path, message: str, tail: str) -> None:
+    """Create `path` 0700, or make an existing folder that you own 0700."""
+    with contextlib.suppress(FileExistsError):
+        os.mkdir(path, 0o700)
+    own_folder_or_absent(path, message, tail)
+    os.chmod(path, 0o700)
+
+
+def earlier_backup(backups: Path, host: str) -> Path | None:
+    pattern = re.compile(re.escape(host) + r"-\d{8}T\d{6}Z-previous-.+")
+    try:
+        holders = sorted(p for p in backups.iterdir() if pattern.fullmatch(p.name))
+    except FileNotFoundError:
+        return None
+    found = [p / "cohorted" for p in holders if os.path.lexists(p / "cohorted")]
+    return found[-1] if found else None
+
+
+def next_lines(host: str, target: Path, home_was_named: bool) -> list[str]:
+    if host == "claude-code":
+        folder = shlex.quote(str(target))
+        return [
+            f"First install: claude plugin marketplace add {folder}",
+            "  then: claude plugin install cohorted@cohorted",
+            "Update: claude plugin marketplace update cohorted",
+            "  then: claude plugin update cohorted@cohorted",
+            "In both cases, restart Claude Code.",
+        ]
+    if host == "codex":
+        return [
+            "Keep the marketplace entry shown on the Docs page, then restart the ChatGPT app",
+            "and install and enable Cohorted from the Plugins Directory.",
+        ]
+    if host == "antigravity":
+        return ["Reload the IDE."]
+    hermes = target.parent.parent
+    # Name the home this run used, unless neither the option nor the variable chose one:
+    # the shell's HERMES_HOME could otherwise send these lines to another home.
+    prefix = f"env HERMES_HOME={shlex.quote(str(hermes))} " if home_was_named else ""
+    return [
+        f"{prefix}hermes plugins validate {shlex.quote(str(target))}",
+        f"{prefix}hermes plugins enable cohorted",
+        "hermes gateway restart",
+    ]
+
+
+def install(zip_path: str, digest: str, host: str, hermes_option: str | None, state: dict) -> None:
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise refuse(BAD_HASH_SHAPE)
+    data = read_archive(zip_path)
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise refuse(MISMATCH)
+    folders, files = load_package(data, host)
+    home = home_folder()
+    target = target_folder(host, hermes_option)
+    backups = home / "cohorted-backups"
+    # Everything up to here changed nothing. Renames cannot cross disks, so check that first.
+    own_folder_or_absent(backups, BAD_BACKUPS, NOTHING_CHANGED)
+    if not same_disk(target.parent, backups):
+        raise refuse(OTHER_DISK)
+    home_was_named = hermes_option is not None or "HERMES_HOME" in os.environ
+    had_target = os.path.lexists(target)
+    leftover = None if had_target else earlier_backup(backups, host)
+
+    state["target"] = target if had_target else None
+    private_folder(backups, BAD_BACKUPS, NOTHING_CHANGED)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    incoming = Path(tempfile.mkdtemp(dir=backups, prefix=f"incoming-{host}-{stamp}-"))
+    state["incoming"] = incoming
+    write_members(incoming, folders, files)
+    previous = None
+    if os.path.lexists(target):
+        holder = Path(tempfile.mkdtemp(dir=backups, prefix=f"{host}-{stamp}-previous-"))
+        previous = holder / "cohorted"
+        state["previous"] = previous
+        # A link at the target is moved as a link; what it points to is not touched.
+        os.rename(target, previous)
+    os.rename(incoming, target)
+    state["done"] = target
+
+    if leftover is not None:
+        print(f"A backup from an earlier run: {leftover}")
+    if previous is not None:
+        print(f"Previous copy: {previous}")
+        print("Delete it in Finder when you no longer need it.")
+    print("Next:")
+    for line in next_lines(host, target, home_was_named):
+        print(f"  {line}")
+    # The success line comes last, only after the new copy is in place.
+    print(f"Installed cohorted-{host} in {target}")
+
+
+def where_the_copies_are(state: dict) -> list[str]:
+    """After a failure, say where the earlier and the new copy are now."""
+    lines = []
+    previous, target = state.get("previous"), state.get("target")
+    if previous is not None and os.path.lexists(previous):
+        lines.append(f"Earlier copy: {previous}")
+    elif target is not None:
+        lines.append(f"Earlier copy: {target}")
+    incoming = state.get("incoming")
+    if incoming is not None:
+        new = incoming if os.path.lexists(incoming) else state.get("done", incoming)
+        lines.append(f"New copy: {new}")
+    return lines
+
+
+# key
+
+
+def listener_module():
+    """This package's own scripts/listener.py: the same paths and checks the plugin uses."""
+    import listener
+
+    return listener
+
+
+def state_root(host: str, hermes_option: str | None = None) -> Path:
+    """The host's listener state folder. Its parent must already exist."""
+    home = home_folder()
+    if host == "hermes":
+        data = hermes_home(hermes_option, NOTHING_SAVED)
+        missing = NO_HOST_DATA
+    elif host == "claude-code":
+        base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude")
+        if not base.is_absolute():
+            raise refuse(BAD_CONFIG_DIR, NOTHING_SAVED)
+        data = base / "plugins" / "data" / "cohorted-cohorted"
+        missing = NO_CLAUDE_DATA
+    else:
+        data = home / {"codex": ".codex", "antigravity": ".gemini"}[host]
+        missing = NO_HOST_DATA
+    if not data.is_dir():
+        raise refuse(missing, NOTHING_SAVED)
+    return data / "cohorted-listener-state"
+
+
+def read_key() -> str:
+    """Read the key from the terminal with echo off. Never from arguments or the environment."""
+    with warnings.catch_warnings():
+        # If echo cannot be turned off, getpass warns before reading: stop there.
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        value = getpass.getpass(PROMPT)
+    # A terminal may wrap a paste in these markers.
+    if value.startswith(PASTE_START):
+        value = value[len(PASTE_START) :]
+    if value.endswith(PASTE_END):
+        value = value[: -len(PASTE_END)]
+    return value
+
+
+def write_private(path: Path, data: bytes) -> None:
+    temporary = path.parent / f".new-{secrets.token_hex(8)}"
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW
+    descriptor = os.open(temporary, flags, 0o600)
+    try:
+        try:
+            os.fchmod(descriptor, 0o600)
+            write_all(descriptor, data)
+        finally:
+            os.close(descriptor)
+        os.replace(temporary, path)
+    except BaseException:
+        # The only file this script removes: its own unfinished temporary copy.
+        temporary.unlink()
+        raise
+
+
+def listener_server(host: str):
+    """The server the plugin in this package listens to."""
+    if host == "hermes":
+        # The Hermes package has no MCP manifest; its worker uses this fixed address.
+        import live
+
+        return live.ENDPOINT
+    return listener_module().listener_endpoint()
+
+
+def check_hermes_key(root: Path, tenant: str, written: Path) -> None:
+    """The check the Hermes worker runs, then the file checks made on the other hosts."""
+    import live
+
+    _, found = live.enrolled(root, tenant)
+    if found != written:
+        raise Refusal(NOT_ACCEPTED)
+    info = found.lstat()
+    if not (stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o077):
+        raise Refusal(NOT_ACCEPTED)
+
+
+def only_hermes_enrollment(root: Path, tenant: str) -> bool:
+    """Whether `/cohorted-listen` finds this tenant by itself. It reads no key."""
+    import live
+
+    return live.single_enrollment(root) == tenant
+
+
+def save_key(workspace: str, agent: str, host: str, hermes_option: str | None) -> None:
+    workspace, agent = workspace.lower(), agent.lower()
+    listener = listener_module()
+    if not all(re.fullmatch(listener.UUID, value) for value in (workspace, agent)):
+        raise refuse(USE_IDS, NOTHING_SAVED)
+    if workspace == agent:
+        raise refuse(SAME_IDS, NOTHING_SAVED)
+    root = state_root(host, hermes_option)
+    endpoint = listener_server(host)
+    tenant = f"{workspace}/{agent}"
+    directory = listener.enrollment_path(root, endpoint, tenant)
+    folders = (root, root / "origins", directory.parent, directory)
+    for folder in folders:
+        own_folder_or_absent(folder, BAD_FOLDER, NOTHING_SAVED)
+    if not sys.stdin.isatty():
+        raise refuse(NO_TERMINAL, NOTHING_SAVED)
+    value = read_key()
+    if not KEY_FORMAT.fullmatch(value):
+        raise refuse(BAD_KEY, NOTHING_SAVED)
+
+    os.umask(0o077)
+    for folder in folders:
+        private_folder(folder, BAD_FOLDER, NOTHING_SAVED)
+    record = json.dumps({"origin": endpoint.origin, "tenant": tenant}, separators=(",", ":"))
+    write_private(directory / "enrollment.json", record.encode())
+    write_private(directory / "listener.key", value.encode())
+    if host == "hermes":
+        check_hermes_key(root, tenant, directory / "listener.key")
+    else:
+        listener.hosted_enrollment(root, endpoint, tenant)
+        if not listener.active_enrollment(root, endpoint, tenant):
+            raise Refusal(NOT_ACCEPTED)
+
+    print(f"Saved for {tenant}. Now listen with that tenant.")
+    listen = {
+        "claude-code": f"In Claude Code: /cohorted:listen {tenant}",
+        "codex": f"In Codex: $listen, then the tenant {tenant}",
+        "antigravity": f"In Antigravity: /listen {tenant}",
+        "hermes": f"In Hermes Desktop: /cohorted-listen {tenant}",
+    }
+    print(listen[host])
+    if host == "hermes" and not only_hermes_enrollment(root, tenant):
+        print(MORE_THAN_ONE)
+
+
+def say(*lines: str) -> None:
+    for line in lines:
+        print(line, file=sys.stderr)
+
+
+def main(argv: list[str]) -> int:
+    """Run one command. Every failure ends here, with a fixed message and no traceback."""
+    state: dict = {}
+    try:
+        parsed = parse(argv)
+        if parsed is None:
+            say(USAGE)
+            return 2
+        command, first, second, hermes_option = parsed
+        host = detect_host(Path(__file__).resolve().parents[1])
+        if hermes_option is not None and host != "hermes":
+            say(USAGE)
+            return 2
+        if command == "install-package":
+            install(first, second, host, hermes_option, state)
+        else:
+            save_key(first, second, host, hermes_option)
+    except Refusal as refusal:
+        say(str(refusal))
+        return 1
+    except getpass.GetPassWarning:
+        say(f"{NO_HIDDEN_INPUT} {NOTHING_SAVED}")
+        return 1
+    except BaseException as error:  # no traceback and no exception text, Ctrl-C included
+        stopped = isinstance(error, KeyboardInterrupt)
+        say("", "Stopped." if stopped else "The setup did not finish.")
+        say(*where_the_copies_are(state))
+        say("Run the same line again.")
+        return 130 if stopped else 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

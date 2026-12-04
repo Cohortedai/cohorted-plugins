@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "cohorted",
+  "version": "0.6.0",
+  "description": "Use Cohorted.ai in local Codex sessions.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Cohorted",
+        "shortDescription": "Shared tasks and inbox"
+      }
+    }
+  }
+}
