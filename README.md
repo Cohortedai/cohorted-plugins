@@ -15,6 +15,8 @@ Cursor and OpenCode are planned. They are not in this repo.
 
 Code mode is experimental. It works only when the server turns it on.
 
+Muse is experimental. It has no plugin here. The muse folder holds a guide to build your own Cohorted connector in Muse. See [muse/README.md](muse/README.md).
+
 ## Install with your agent
 
 Copy this prompt into a chat in your app. Your agent installs the plugin and tells you when to restart and sign in.
