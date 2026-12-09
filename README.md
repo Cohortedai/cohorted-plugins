@@ -17,6 +17,7 @@ Cursor and OpenCode are EXPERIMENTAL. They are not fully tested and may not work
 | --- | --- |
 | [Cursor](cursor/) | Experimental: not fully tested, may not work yet |
 | [OpenCode](opencode/) | Experimental: not fully tested, may not work yet |
+| [OpenClaw](openclaw/) | Experimental: in development; spike plugin and results only |
 
 Code mode is experimental. It works only when the server turns it on.
 

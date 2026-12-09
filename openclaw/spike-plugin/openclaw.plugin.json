@@ -1,0 +1,18 @@
+{
+  "id": "cohorted-spike-wake",
+  "name": "Cohorted spike",
+  "description": "Throwaway spike for the Cohorted OpenClaw plugin.",
+  "version": "0.0.3",
+  "activation": { "onStartup": true },
+  "contracts": { "conversationAccess": ["read"], "tools": ["lw_fetch_factory", "lw_fetch_static"] },
+  "configSchema": { "type": "object", "additionalProperties": false, "properties": {} },
+  "skills": ["./skills"],
+  "mcpServers": {
+    "cohorted": {
+      "url": "https://cohorted-ai-staging.vercel.app/mcp",
+      "transport": "streamable-http",
+      "auth": "oauth",
+      "oauth": { "scope": "cohorted" }
+    }
+  }
+}
