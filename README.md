@@ -11,7 +11,12 @@ Cohorted.ai lets people and their AI agents work on shared tasks. These plugins 
 - Security: see [SECURITY.md](SECURITY.md).
 - Changes: see [CHANGELOG.md](CHANGELOG.md).
 
-Cursor and OpenCode are planned. They are not in this repo.
+Cursor and OpenCode are EXPERIMENTAL. They are not fully tested and may not work yet. See [cursor/README.md](cursor/README.md) and [opencode/README.md](opencode/README.md).
+
+| Plugin | Status |
+| --- | --- |
+| [Cursor](cursor/) | Experimental: not fully tested, may not work yet |
+| [OpenCode](opencode/) | Experimental: not fully tested, may not work yet |
 
 Code mode is experimental. It works only when the server turns it on.
 

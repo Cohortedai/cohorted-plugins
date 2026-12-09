@@ -1,0 +1,21 @@
+{
+  "name": "cohorted-opencode",
+  "version": "0.2.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./gui-experimental": "./gui-experimental.cjs"
+  },
+  "files": [
+    "index.ts",
+    "gui-experimental.cjs",
+    "skills",
+    "scripts",
+    "wake.ts",
+    "read.ts"
+  ],
+  "dependencies": {
+    "@opencode/plugin": "2.3.2"
+  }
+}
