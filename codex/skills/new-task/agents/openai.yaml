@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted New Task"
+  short_description: "Create a task or subtask"
+policy:
+  allow_implicit_invocation: true

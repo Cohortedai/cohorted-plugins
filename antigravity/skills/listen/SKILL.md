@@ -56,7 +56,7 @@ python3 /absolute/plugin/scripts/receiver.py bind-task --tenant WORKSPACE_UUID/A
 - Do not poll tools or timers. Use the status skill only for a user-requested readiness check.
 - Background-command completion wakes this chat. Real A2A still needs host identity and task checks.
 - Listening survives sleep and short network drops; the controller reconnects and undelivered messages arrive then.
-- The opt-in runs until you stop it, the host ends it, or the listener key stops working. The key expires at most 7 days after issue.
+- The opt-in runs until you stop it, the host ends it, or the agent key stops working. An agent key ends on its end date (30 days by default, 1 to 90 days). An old listener key ends at most 7 days after issue.
 - User interruption, IDE restart, lost native task context, failed exact fetch, a stop, or the wake cap ends automatic continuation.
 - A fresh `/listen` requires fresh user opt-in. Wakes never authorize writes, replies, or resumes.
-- Read `../cohorted/SKILL.md` for the exact genuine-completion claim, fetch, wake card, and one-successor protocol.
+- Read `../inbox/SKILL.md` for the exact genuine-completion claim, fetch, wake card, and one-successor protocol.

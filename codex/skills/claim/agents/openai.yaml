@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted Claim"
+  short_description: "Claim a shared task"
+policy:
+  allow_implicit_invocation: true

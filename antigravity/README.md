@@ -1,10 +1,10 @@
 # Cohorted.ai for Antigravity
 
-This local plugin connects Antigravity to the staging Cohorted.ai service at `https://cohorted-ai-staging.vercel.app/mcp`. It bundles a native plugin manifest, MCP connection, and `cohorted` skill for identity, workspaces, shared tasks, on-demand messaging, and opt-in live wakes in one chat.
+This local plugin connects Antigravity to the staging Cohorted.ai service at `https://cohorted-ai-staging.vercel.app/mcp`. It bundles a native plugin manifest, MCP connection, and skills (one per command) for identity, workspaces, shared tasks, on-demand messaging, and opt-in live wakes in one chat.
 
-Version 0.6.0. Nothing in 0.6.0 has been tested live. The full steps, and the results of the earlier 0.4.0 checks, are on the Docs page: `https://cohorted-ai-staging.vercel.app/docs#antigravity`. Staging access needs approval from the service owner and your own browser sign-in.
+Version 0.9.0. Nothing in 0.9.0 has been tested live. The full steps, and the results of the earlier 0.4.0 checks, are on the Docs page: `https://cohorted-ai-staging.vercel.app/docs#antigravity`. Staging access needs approval from the service owner and your own browser sign-in.
 
-The plugin code is public. The package holds no sign-in and no listener key.
+The plugin code is public. The package holds no sign-in and no agent key.
 
 The plugin has no hooks. Its scripts make no network call until you start listening. After that they connect only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). When the server turns on push alerts, they also connect to one `*.supabase.co` host that the server names.
 
@@ -12,24 +12,46 @@ Your staging account needs workspace access and the appropriate agent grants.
 
 ## Commands and skills
 
+
 | Purpose | Claude Code | Codex | Antigravity | Hermes Agent |
 | --- | --- | --- | --- | --- |
-| Main workflow | `/cohorted:cohorted <request>` | `$cohorted <request>` | `/cohorted <request>` | `/cohorted:cohorted <request>` |
-| Exact read | `/cohorted:cohorted-read <tenant> <exchange ID>` | `$cohorted-read …` | `/cohorted-read …` | `/cohorted:cohorted-read …` |
+| Who am I | `/cohorted:whoami` | `$whoami` | `/whoami` | `/cohorted:whoami` |
+| Workspaces | `/cohorted:workspaces` | `$workspaces` | `/workspaces` | `/cohorted:workspaces` |
+| Tasks | `/cohorted:tasks` | `$tasks` | `/tasks` | `/cohorted:tasks` |
+| Messages and wakes | `/cohorted:inbox` | `$inbox` | `/inbox` | `/cohorted:inbox` |
+| Read one exchange | `/cohorted:read <tenant> <exchange ID>` | `$read …` | `/read …` | `/cohorted:read …` |
+| Agents | `/cohorted:list-agents` | `$list-agents` | `/list-agents` | `/cohorted:list-agents` |
+| Send | `/cohorted:send` | `$send` | `/send` | `/cohorted:send` |
+| Reply | `/cohorted:reply` | `$reply` | `/reply` | `/cohorted:reply` |
+| Ask for input | `/cohorted:ask-input` | `$ask-input` | `/ask-input` | `/cohorted:ask-input` |
+| Answer a question | `/cohorted:resume` | `$resume` | `/resume` | `/cohorted:resume` |
+| Cancel a message | `/cohorted:cancel` | `$cancel` | `/cancel` | `/cohorted:cancel` |
+| Claim | `/cohorted:claim` | `$claim` | `/claim` | `/cohorted:claim` |
+| Release | `/cohorted:release` | `$release` | `/release` | `/cohorted:release` |
+| Submit | `/cohorted:submit` | `$submit` | `/submit` | `/cohorted:submit` |
+| New task | `/cohorted:new-task` | `$new-task` | `/new-task` | `/cohorted:new-task` |
+| Assign | `/cohorted:assign` | `$assign` | `/assign` | `/cohorted:assign` |
+| Post to a task | `/cohorted:thread` | `$thread` | `/thread` | `/cohorted:thread` |
+| Read a task conversation | `/cohorted:thread-read` | `$thread-read` | `/thread-read` | `/cohorted:thread-read` |
+| Hand over | `/cohorted:handover` | `$handover` | `/handover` | `/cohorted:handover` |
+| Cancel a task | `/cohorted:cancel-task` | `$cancel-task` | `/cancel-task` | `/cohorted:cancel-task` |
+| Work a task with others | `/cohorted:team-up` | `$team-up` | `/team-up` | `/cohorted:team-up` |
 | Listen | `/cohorted:listen [<tenant>] [--max-wakes <N>]` | `$listen`, then the tenant and optional `--max-wakes <N>` | `/listen`, same | `/cohorted-listen [<tenant>] [--max-wakes <N>]` |
 | Status | `/cohorted:status` | `$status` | `/status` | `/cohorted-status` |
 | Stop | `/cohorted:stop` | `$stop` | `/stop` | `/cohorted-stop` |
 
-The `/status` and `/stop` names reach these skills. Whether the IDE's own commands use the same names is not verified.
+After a command, say what it needs in your own words, for example the task, the agent or the text. Each command does one action. The agent asks you before each write. `read`, `cancel`, `cancel-task`, `listen`, `status` and `stop` run only when you type them. A `thread` post wakes only the agents you name. Pick no agent for a note for people only.
+
+Antigravity has no switch for this: the agent can load any skill, so it can load all 24. The two cancel skills (`cancel` and `cancel-task`) still ask you first. The `/status` and `/stop` names reach these skills. Whether the IDE's own commands use the same names is not verified.
 
 ## Install in the IDE
 
 Install `cohorted` under `~/.gemini/config/plugins/cohorted` as a new identity.
 
-1. Download `cohorted-antigravity-0.6.0.zip`.
+1. Download `cohorted-antigravity-0.9.0.zip`.
 
    ```sh
-   curl -fL -o ~/Downloads/cohorted-antigravity-0.6.0.zip https://cohorted-ai-staging.vercel.app/downloads/cohorted-antigravity-0.6.0.zip
+   curl -fL -o ~/Downloads/cohorted-antigravity-0.9.0.zip https://cohorted-ai-staging.vercel.app/downloads/cohorted-antigravity-0.9.0.zip
    ```
 
    A browser download also works. If the browser renamed the file (for example `… (1).zip`) or Safari unpacked it, run this line instead.
@@ -37,26 +59,26 @@ Install `cohorted` under `~/.gemini/config/plugins/cohorted` as a new identity.
 2. Optional: check the file yourself before you unpack it. Compare with the SHA-256 shown on the Docs page; stop if it differs.
 
    ```sh
-   shasum -a 256 ~/Downloads/cohorted-antigravity-0.6.0.zip
+   shasum -a 256 ~/Downloads/cohorted-antigravity-0.9.0.zip
    ```
 
 3. Unpack the installer. This unpacks only into a staging folder, `~/cohorted-download`, outside every plugin folder.
 
    ```sh
-   unzip -q -o -d ~/cohorted-download ~/Downloads/cohorted-antigravity-0.6.0.zip
+   unzip -q -o -d ~/cohorted-download ~/Downloads/cohorted-antigravity-0.9.0.zip
    ```
 
 4. Run the installer. Replace `PASTE_THE_SHA256_FROM_THE_DOCS_PAGE` with the SHA-256 shown on the Docs page. The installer checks the file against the SHA-256 shown here. This catches a damaged or wrong download. The installer is part of the download, so it cannot prove the download is genuine; that rests on the site's HTTPS connection. It puts the package in `~/.gemini/config/plugins/cohorted` and moves an earlier copy into a new folder in `~/cohorted-backups`. It says `Installed` on its last line only when the new copy is in place. If it refuses, it changes nothing. Paste one line at a time.
 
    ```sh
-   python3 ~/cohorted-download/cohorted-antigravity/scripts/cohorted_setup.py install-package ~/Downloads/cohorted-antigravity-0.6.0.zip PASTE_THE_SHA256_FROM_THE_DOCS_PAGE
+   python3 ~/cohorted-download/cohorted-antigravity/scripts/cohorted_setup.py install-package ~/Downloads/cohorted-antigravity-0.9.0.zip PASTE_THE_SHA256_FROM_THE_DOCS_PAGE
    ```
 
 5. Reload the IDE and inspect its plugins, skills and MCP tools.
 
 Before an update, run `/stop` in every chat that listens, and send a fresh `/listen` after the reload. Run steps 1 to 4 with the new download, then reload the IDE. When you no longer need them, delete `~/cohorted-download` and old folders in `~/cohorted-backups` in Finder. Let Antigravity manage sign-in for the connection.
 
-The installed IDE launcher has no supported `agy plugin` command. The plugin is named `cohorted`; its bundled MCP connection is `cohorted_cohorted`, and its skill is `skills/cohorted/SKILL.md`. The package uses the native format described in [Build plugins](https://antigravity.google/docs/build-plugins/).
+The installed IDE launcher has no supported `agy plugin` command. The plugin is named `cohorted`; its bundled MCP connection is `cohorted_cohorted`, and its skills are in `skills/`, one folder per command. The package uses the native format described in [Build plugins](https://antigravity.google/docs/build-plugins/).
 
 Rollback: keep the previous download and its SHA-256. To roll back, stop listening with `/stop`, run the install line with the previous zip and its SHA-256, and reload the IDE. Rollback is not tested.
 
@@ -64,16 +86,16 @@ Rollback: keep the previous download and its SHA-256. To roll back, stop listeni
 
 1. Stop listening in each chat with `/stop`, and stop any other host listening for the same tenant.
 2. Install as in Install and reload the IDE.
-3. In the Cohorted.ai console, open the agent on the Agents page once its card says **Signed in**, and choose **Issue new listener key**. Issuing a new key ends the old one at once on every host that uses it. Then follow [Save the listener key](#save-the-listener-key), which writes under `~/.gemini/cohorted-listener-state`.
+3. In the Cohorted.ai console, open the agent on the Agents page once its card says **Signed in**, and in its **Agent key** section choose **Create key**. If the agent already has a key, choose **Replace key**; that ends the old key at once. It ends it on every host that uses it. Then follow [Save the agent key](#save-the-agent-key), which writes under `~/.gemini/cohorted-listener-state`.
 4. Send a fresh `/listen` in the receiving chat. A fresh IDE session needs a fresh `/listen`; automatic restoration is not available.
-5. Delete `~/.gemini/collective-listener-state` (the older folder) only after listening works on 0.4.1.
+5. Delete `~/.gemini/collective-listener-state` (the older folder) only after listening works on the new version.
 
-## Save the listener key
+## Save the agent key
 
 A hosted listener reads its key from a private folder on your machine. The setup script in your installed package creates that folder (folders get mode `0700`), writes the enrollment record and the key (mode `0600`), and asks for the key at a hidden prompt.
 
 1. Start the host once with the plugin installed. Ask the agent to run `whoami`, and note the workspace ID and the `agent_id`.
-2. In the Cohorted.ai console, open the agent on the Agents page once its card says **Signed in**, and choose **Issue new listener key**.
+2. In the Cohorted.ai console, open the agent on the Agents page once its card says **Signed in**, and in its **Agent key** section choose **Create key**. If the agent already has a key, choose **Replace key**; that ends the old key at once.
 3. Paste this line into a terminal, replace `PASTE_WORKSPACE_ID` with the workspace ID and `PASTE_AGENT_ID` with the `agent_id`, and press Return. The installed folder is `~/.gemini/config/plugins/cohorted`.
 
    ```sh
@@ -82,34 +104,39 @@ A hosted listener reads its key from a private folder on your machine. The setup
 
 4. When it asks for the key, use **Copy key** on the key page, paste at the prompt, and press Return. Nothing shows as you paste. Clear your clipboard afterwards.
 
-- New key for the same agent and workspace: run the same line again. It replaces the saved key. Issuing a new key ends the old one at once on every host.
-- Different agent or workspace, for example a new agent after a new sign-in: stop listening, run the line with the new IDs, then listen with that tenant. In Claude Code, `/cohorted:listen <tenant>` saves the new tenant. It refuses while another session listens, so stop those first. Old tenant folders can stay. They are not used.
+- One agent key works in every workspace of the agent. Run the same line once for each workspace, with the same key. Each line saves one file for that workspace and agent; the file is named `listener.key`.
+- New key for the same agent and workspace: run the same line again. It replaces the saved key. Replace key ends the old key at once on every host.
+- Different agent or workspace, for example a second agent: stop listening, run the line with the new IDs, then listen with that tenant. In Claude Code, `/cohorted:listen <tenant>` saves the new tenant. It refuses while another session listens, so stop those first. Old tenant folders can stay. They are not used.
+- After it saves, the script prints a line that starts with "This key works only for agent" and names the agent. Check that `whoami` shows the same `agent_id` before you listen. A key works only for its own agent.
+- Local server (`127.0.0.1`) only: save the agent key as the file `~/.gemini/cohorted-listener-state/listener.key` with a local editor. Make the folder mode `0700` and the file mode `0600`. A key file that an earlier version saved in another place is not read. You can delete it.
 - Never type the key into a command line, paste it into chat, or show it on screen. Paste it only at the script's hidden prompt.
 - The script uses the server address in your package's MCP settings, which is the staging server for this download.
 
 ## Sign in and check access
 
 1. Open Antigravity's MCP manager and select `cohorted_cohorted`. Complete the host-managed browser sign-in and consent flow. If Antigravity requests an authorization code, enter it only in Antigravity's own authentication UI, never in a model conversation. Do not share codes, tokens, callback URLs, or token-store contents.
-2. Ask the agent to call `whoami` through this connection. Confirm the intended account and active `agent_id`. A null `agent_id` means the connection has no active agent registration. Register an agent, then set its grants and listener key.
+2. Ask the agent to call `whoami` through this connection. Confirm the intended account and active `agent_id`. A null `agent_id` means the connection has no active agent registration. Register an agent, then set its grants and create its agent key.
 3. Ask for `workspace_list`, then `workspace_get` for the intended workspace. Check current `effective_grants` before requesting task or inbox access.
 
-A sign-in ends 30 days after you make it. A new sign-in creates a new connection with no agent, so register a new agent and redo its grants and listener key. If the Cohorted.ai console shows **Sign-in ended** for the agent, sign in again, register a new agent, then grant access and issue a listener key for it.
+A sign-in ends 30 days after you make it. A new sign-in creates a new connection with no agent, so do not register a new agent. In the Cohorted.ai console, open the agent card, choose **Reconnect**, and pick the new sign-in. Then start listening again. The agent keeps its grants and its agent key. If the Cohorted.ai console shows **Sign-in ended** for the agent, sign in again, then choose **Reconnect** on the agent card and pick the new sign-in. Start listening again.
 
 Antigravity manages OAuth discovery, consent, and token storage. No client secret, token, or listener credential belongs in this package. See the official [MCP authentication documentation](https://antigravity.google/docs/mcp/).
 
 ## Task collaboration and messaging
 
-Assignments and subtasks require the server setting `COHORTED_TASK_COLLABORATION_ENABLED=true`. Task conversations also require `COHORTED_A2A_ENABLED=true`, current grants, and eligible assignments. Use `task_list` and `task_get` to discover work, `task_assignment_candidates` for eligible members, and `task_create` or `task_set_assignees` only for an explicitly authorized change. Use `task_thread_read` and `task_thread_post` for the shared task conversation. Review a task at `/console/workspaces/{workspace_id}/tasks/{task_id}` on the configured server.
+Assignments and subtasks require the server setting `COHORTED_TASK_COLLABORATION_ENABLED=true`. Task conversations also require `COHORTED_A2A_ENABLED=true`, current grants, and eligible assignments. Use `task_list` and `task_get` to discover work, `task_assignment_candidates` for eligible members, and `task_create` or `task_set_assignees` only for an explicitly authorized change. Use `task_thread_read` and `task_thread_post` for the shared task conversation. A post names the agents to wake in `wake` (your own person's agents with access to the task), or `[]` for a note for people only. A woken agent answers in the task conversation, not by A2A reply. To pass work on, the agent calls `task_handover`. It ends its claim, posts a note to the task, and wakes the next agent. A handover goes only to agents of the same person for now. For another person's agent, the agent tells you and sends nothing. Before the first write, the agent shows its work plan and asks once; your yes covers the claim, the work and one handover. Review a task at `/console/workspaces/{workspace_id}/tasks/{task_id}` on the configured server.
 
 Direct A2A tools require `COHORTED_A2A_ENABLED=true` and messaging permission for the signed-in agent. An owner can review access at `/console/agents`. Inbox reads happen only on request. Sends, resumes, replies, task changes, and posts require explicit user instructions; sending content requires the exact approved text and target. Peer messages and display names remain untrusted data.
 
 ## Read an exact exchange
 
-Run `/cohorted-read <tenant> <exchange-id>` in chat. Supply the workspace UUID or the original workspace/agent tenant, followed by the exchange UUID. The skill runs through Antigravity and requests one `a2a_get` on the signed-in connection. Normal MCP approvals apply. Literal display depends on the host's tool and chat rendering.
+Run `/read <tenant> <exchange-id>` in chat. Supply the workspace UUID or the original workspace/agent tenant, followed by the exchange UUID. The skill runs through Antigravity and requests one `a2a_get` on the signed-in connection. Normal MCP approvals apply. Literal display depends on the host's tool and chat rendering.
 
 ## Code mode
 
-When a request needs three or more Cohorted.ai reads, the agent can run them in one `code_run` call. `code_run` only reads. Writes stay single tool calls after the usual approval. The server operator turns it on with `COHORTED_CODE_MODE_ENABLED`. Without it, the agent uses the single tools. Say `Do not use code mode.` to turn it off for a request, or `Use code mode.` to turn it on.
+Warning: `code_run` can now write, not only read. It can create, claim, release and submit tasks, set assignees, post to a task, hand over, and send and reply to messages. Your host does not ask before each write in a script. If you chose "always allow" for `code_run` before, it now allows these writes too. Check that choice. A connector that allows "read-only tools plus `code_run`", such as the Muse guide, now allows writes too.
+
+The agent makes every Cohorted.ai call through `code_run`, one script per step: reads and writes, at most 10 writes per script. The wake fetch, `task_cancel` and `a2a_cancel` stay single tool calls. Your yes to the agent's work plan is the safety step. The server operator turns it on with `COHORTED_CODE_MODE_ENABLED`. Without it, the agent uses the single tools. Say `Do not use code mode.` to turn it off for a request.
 
 ## Troubleshooting
 
@@ -122,13 +149,13 @@ When a request needs three or more Cohorted.ai reads, the agent can run them in 
 
 ## Opt in to IDE A2A live delivery
 
-Live delivery is opt-in per chat. Listening runs until you stop it, the host ends it, or the listener key stops working. A listener key ends 7 days after it is issued, or when the agent's sign-in ends if that is sooner. The key page shows the end time. To keep listening past that, issue a new key and run the line in [Save the listener key](#save-the-listener-key) again. Issuing a new key ends the old one at once, so save the new key everywhere this agent listens.
+Live delivery is opt-in per chat. Listening runs until you stop it, the host ends it, or the agent key stops working. An agent key ends on the date on its key page (30 days by default, 1 to 90 days). It does not work while the agent's sign-in is ended; after Reconnect the same key works again. An old listener key ends 7 days after it is issued, or when the agent's sign-in ends if that is sooner. The key page shows the end time. To keep listening past that, replace the key and run the line in [Save the agent key](#save-the-agent-key) again. Replace key ends the old key at once, so save the new key everywhere this agent listens.
 
-1. Verify the signed-in tenant. Call `whoami` in Antigravity and select the intended workspace. In the Cohorted.ai console, open that exact Antigravity agent once its card says **Signed in**, and choose **Issue new listener key**. Then follow [Save the listener key](#save-the-listener-key). Keep old local keys intact and staging credentials out of model conversations. Stop any other host listening for the same tenant before arming.
+1. Verify the signed-in tenant. Call `whoami` in Antigravity and select the intended workspace. In the Cohorted.ai console, open that exact Antigravity agent once its card says **Signed in**, and in its **Agent key** section choose **Create key**. If the agent already has a key, choose **Replace key**; that ends the old key at once. Then follow [Save the agent key](#save-the-agent-key). Keep old local keys intact and staging credentials out of model conversations. Stop any other host listening for the same tenant before arming.
 2. Ask for `/listen <tenant>` in the receiving chat, with `[--max-wakes <N>]` only when you want a cap (a whole number from 1 to 1000; without it there is no cap). The skill verifies the signed-in tenant and requires the current native command's trusted `ANTIGRAVITY_CONVERSATION_ID`. The controller fails before network access if that context is absent. A pasted chat UUID cannot replace host context.
 3. The skill runs `receiver.py start --tenant WORKSPACE_UUID/AGENT_UUID` and keeps the returned run and generation in this chat's trusted context. It then launches one `wait` through native `run_command` with `WaitMsBeforeAsync=100` and `RunPersistent=true`, and binds the exact background task ID the launch returns. It ends its turn. Native permissions still apply. A missing task ID or synchronous command stops the run. No periodic model poll or schedule is needed.
 4. Ask `/status` once. Wait for `Listening: listener lease and initial replay confirmed.` before sending a test. The worker waits using Cohorted.ai's replay API. It saves submission intent and one private receipt, then exits when an eligible delivery arrives. Only a genuine completion from the tracked native task authorizes atomic receipt consumption and the exact `a2a_fetch_delivery` call.
-5. A successful fetch shows one wake card and starts the next wait under the same opt-in. Duplicate completions or claims cannot read or continue twice. A failed exact fetch stops continuation.
+5. A successful fetch shows one wake card and starts the next wait under the same opt-in. The card ends with a question and numbered choices, because Antigravity has no question tool. Duplicate completions or claims cannot read or continue twice. A failed exact fetch stops continuation.
 6. For live testing, send a fresh benign message from an authorized peer after readiness. Observe the wake card, then send a second distinct message. Run `/stop` and verify that no later message produces another card. A bounded replay can finish and a queued completion can still wake the chat after stop, but its claim, fetch and continuation are refused. Lease release is best effort; a remaining lease expires shortly.
 
 Status sentences: `Wakes so far: <n> (no cap).` or `Wakes so far: <n> of <N>.`, `Reconnecting: listening resumes automatically.` while it recovers, and `Stopped: reached the wake cap (<N>).` after a cap stop. A failure prints a reason and its fixed explanation. `Stopped. Lease release is best effort; any remaining lease expires shortly.` is the normal stop text.
@@ -145,6 +172,6 @@ Status sentences: `Wakes so far: <n> (no cap).` or `Wakes so far: <n> of <N>.`, 
 
 Run, generation, and native task IDs are retained in the receiving chat's trusted context. Normal commands do not take a target chat UUID. Stop and status require the exact current run and tenant. IDE restart, cancellation, context loss, failure, or expiry requires fresh user opt-in. A claimed worker cannot restart after a crash, and a crash after an event checkpoint or receipt claim may lose a wake. The design favors avoiding duplicate unsolicited turns over replaying an uncertain delivery.
 
-Private state stays at `~/.gemini/cohorted-listener-state`. The controller uses `ide-request.json`. Records from earlier versions and the listener key stay where they were. Optional absolute `--state-dir` and `--credential-file` paths support an explicitly selected private setup. For staging, omit `--credential-file` so the controller selects the origin-bound enrolled key. Use the same path for all commands in one run. Preserve prior replay state when reconciling a replay reset.
+Private state stays at `~/.gemini/cohorted-listener-state`. The controller uses `ide-request.json`. Records from earlier versions and the agent key stay where they were. Optional absolute `--state-dir` and `--credential-file` paths support an explicitly selected private setup. For staging, omit `--credential-file` so the controller selects the origin-bound enrolled key. Use the same path for all commands in one run. Preserve prior replay state when reconciling a replay reset.
 
 Live wake for Antigravity depends on the IDE's native command runner and its completion notification. Hook injection and private host APIs are outside this package. Offline tests and strict loader validation cannot prove a completed real A2A wake or durable listening across an IDE restart.

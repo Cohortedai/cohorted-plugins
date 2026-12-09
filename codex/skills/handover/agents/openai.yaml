@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted Handover"
+  short_description: "Hand over a claimed task"
+policy:
+  allow_implicit_invocation: true

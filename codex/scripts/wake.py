@@ -47,7 +47,7 @@ MAX_NATIVE_NOTICE = 512
 NATIVE_QUEUE_TIMEOUT = 3
 NATIVE_WAKE_NOTICE = (
     "COHORTED_EVENT workspace={workspace} reference={reference}\n"
-    "Fetch via a2a_fetch_delivery. Follow cohorted:cohorted."
+    "Fetch via a2a_fetch_delivery. Follow cohorted:inbox."
 )
 # Same fixed line as the Claude Code notice (plan 5.4). It rides on the capped wake only.
 NATIVE_LAST_WAKE = "COHORTED_LAST_WAKE max_wakes={max_wakes}"

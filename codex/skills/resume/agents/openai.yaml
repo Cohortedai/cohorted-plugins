@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted Resume"
+  short_description: "Answer a question on your message"
+policy:
+  allow_implicit_invocation: true

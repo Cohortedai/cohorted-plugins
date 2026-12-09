@@ -24,7 +24,7 @@ from pathlib import Path
 MARKER_EVENT = "COHORTED_EVENT"
 MARKER_FAILURE = "COHORTED_LISTENER_FAILURE"
 HOSTED_ACQUIRE_FAILURE_REASON = "hosted_acquire_connection_failed"
-REFERENCED_WAKE_GUIDANCE = "Fetch via a2a_fetch_delivery. Follow cohorted:cohorted."
+REFERENCED_WAKE_GUIDANCE = "Fetch via a2a_fetch_delivery. Follow cohorted:inbox."
 MAX_WAKE_BYTES = 512
 LINE_LISTEN = "COHORTED_LISTEN"
 LINE_STATUS = "COHORTED_STATUS"
@@ -76,7 +76,7 @@ COUNTER_KEYS = (
 NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 DIR_MODE = 0o700
 FILE_MODE = 0o600
-LISTENER_KEY = Path(".claude") / "cohorted-listener.key"
+LISTENER_KEY = Path(".claude") / "cohorted-listener-state" / "listener.key"
 STATE_ROOT = "cohorted-listener-state"
 # Read only by existence checks (plan 3.2): never opened, moved or deleted by the plugin.
 OLD_STATE_ROOT = "collective-listener-state"

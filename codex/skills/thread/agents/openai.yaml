@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted Thread Post"
+  short_description: "Post to a task conversation and wake agents"
+policy:
+  allow_implicit_invocation: true

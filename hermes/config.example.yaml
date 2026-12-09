@@ -24,6 +24,7 @@ mcp_servers:
         - task_submit
         - task_thread_read
         - task_thread_post
+        - task_handover
         - a2a_get_agent_card
         - a2a_send
         - a2a_reply

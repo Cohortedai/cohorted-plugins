@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted Thread Read"
+  short_description: "Read a task conversation"
+policy:
+  allow_implicit_invocation: true

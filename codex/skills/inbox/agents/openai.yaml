@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted Inbox"
+  short_description: "Read messages and live wakes"
+policy:
+  allow_implicit_invocation: true

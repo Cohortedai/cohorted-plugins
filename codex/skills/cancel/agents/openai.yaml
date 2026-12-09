@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted Cancel Message"
+  short_description: "Cancel a pending message you sent"
+policy:
+  allow_implicit_invocation: false

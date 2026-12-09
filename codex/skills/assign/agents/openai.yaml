@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted Assign"
+  short_description: "Show or change task assignees"
+policy:
+  allow_implicit_invocation: true

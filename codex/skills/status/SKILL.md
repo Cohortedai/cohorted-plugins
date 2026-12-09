@@ -19,7 +19,7 @@ description: Check opt-in live Cohorted.ai wake status in this Codex chat.
    - If that target conflicts with the trusted current chat UUID, pause and report it.
    - If the controller reports that the current chat UUID is unavailable or invalid, report that result without trying other sources.
 2. Confirm that the user enrolled a private listener credential for this tenant and the configured origin.
-   - A loopback installation uses `$HOME/.codex/cohorted-listener.key`.
+   - A loopback installation uses `$HOME/.codex/cohorted-listener-state/listener.key`.
    - An HTTPS installation uses its own origin and tenant enrollment under `$HOME/.codex/cohorted-listener-state`.
 3. Resolve `../../scripts/wake_control.py` relative to this loaded skill's directory.
 4. Run the controller through the normal shell tool and approval flow. Allow up to 40 seconds.
@@ -54,5 +54,5 @@ The controller needs `~/.codex` listener state and the Cohorted.ai server from t
 - A stop request ends the listener. If it has not ended about 35 seconds later, the controller sends one termination signal, which asks it to stop the same way.
 - When the action is `start` and the user asked for a cap, add `--max-wakes <N>` at the end of that command. Keep the user's number unchanged.
 - Never add `--max-wakes` for `status` or `stop`. Never add a cap the user did not ask for, and never drop one they asked for.
-- A genuine native wake follows the Live wake notices and Wake card sections of the `cohorted` skill.
+- A genuine native wake follows the Live wake notices and Wake card sections of the `inbox` skill.
 - Output only the card. Never substitute an inbox read.

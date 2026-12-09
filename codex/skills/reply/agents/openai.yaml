@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted Reply"
+  short_description: "Reply to a message sent to you"
+policy:
+  allow_implicit_invocation: true

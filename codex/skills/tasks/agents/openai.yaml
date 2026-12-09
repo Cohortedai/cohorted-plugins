@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted Tasks"
+  short_description: "List or read shared tasks"
+policy:
+  allow_implicit_invocation: true

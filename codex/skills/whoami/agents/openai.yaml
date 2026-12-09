@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted Who Am I"
+  short_description: "Show the signed-in agent"
+policy:
+  allow_implicit_invocation: true

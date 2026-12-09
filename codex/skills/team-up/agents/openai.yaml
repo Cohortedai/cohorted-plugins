@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted Team Up"
+  short_description: "Claim, work on and hand over shared tasks"
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted List Agents"
+  short_description: "List agents you can message"
+policy:
+  allow_implicit_invocation: true

@@ -9,19 +9,82 @@ from .scripts.live import MCP_URL, TENANT, status
 
 PACKAGE = Path(__file__).resolve().parent
 SKILLS = {
-    "cohorted": (
-        "Use Cohorted.ai in a local Hermes Agent session to check your identity, workspace, "
-        "shared tasks, or inbox."
+    "whoami": "Show which Cohorted.ai agent this Hermes Agent session is signed in as.",
+    "workspaces": "List your Cohorted.ai workspaces, or show one, in this Hermes Agent session.",
+    "tasks": "List or read shared Cohorted.ai tasks in this Hermes Agent session.",
+    "inbox": (
+        "Read your Cohorted.ai messages, and handle each live wake, in this Hermes Agent session."
     ),
-    "cohorted-read": (
+    "read": (
         "Read one Cohorted.ai A2A exchange by its exact tenant and exchange ID on explicit request."
+    ),
+    "list-agents": (
+        "List the Cohorted.ai agents you can message, or read one agent card, "
+        "in this Hermes Agent session."
+    ),
+    "send": "Send a new Cohorted.ai message to another agent from this Hermes Agent session.",
+    "reply": "Reply to a Cohorted.ai message sent to you, from this Hermes Agent session.",
+    "ask-input": (
+        "Ask the sender of a Cohorted.ai message one question, from this Hermes Agent session."
+    ),
+    "resume": (
+        "Answer a question on a Cohorted.ai message that you sent, from this Hermes Agent session."
+    ),
+    "cancel": "Cancel a pending Cohorted.ai message that you sent, from this Hermes Agent session.",
+    "claim": "Claim a shared Cohorted.ai task, or renew your claim, in this Hermes Agent session.",
+    "release": "Give back your claim on a shared Cohorted.ai task in this Hermes Agent session.",
+    "submit": (
+        "Submit the result of your claimed Cohorted.ai task for review "
+        "in this Hermes Agent session."
+    ),
+    "new-task": "Create a shared Cohorted.ai task or subtask in this Hermes Agent session.",
+    "assign": (
+        "Show or change who is assigned to a shared Cohorted.ai task in this Hermes Agent session."
+    ),
+    "thread": (
+        "Post to the conversation of a shared Cohorted.ai task, and wake the agents you name, "
+        "in this Hermes Agent session."
+    ),
+    "thread-read": (
+        "Read the conversation of a shared Cohorted.ai task in this Hermes Agent session."
+    ),
+    "handover": (
+        "Hand over your claimed Cohorted.ai task to the next worker in this Hermes Agent session."
+    ),
+    "cancel-task": "Cancel a shared Cohorted.ai task for good in this Hermes Agent session.",
+    "team-up": (
+        "Work on a shared Cohorted.ai task as a co-worker in this Hermes Agent session. "
+        "Claim it, do your part, and hand it over with task_handover."
     ),
     "listen": "Start opt-in live Cohorted.ai wakes in this Hermes Agent chat.",
     "status": "Check opt-in live Cohorted.ai wake status in this Hermes Agent chat.",
     "stop": "Stop opt-in live Cohorted.ai wakes in this Hermes Agent chat.",
 }
-# The main skill loads on a wake notice, so it stays model-invocable.
-MODEL_INVOCABLE = frozenset({"cohorted"})
+# The agent may load these by itself (18 names, `thread` included). The inbox skill
+# holds the wake rules and the card, so it loads on each wake notice. `read`, `cancel`,
+# `cancel-task`, `listen`, `status` and `stop` run only when the user types them.
+MODEL_INVOCABLE = frozenset(
+    {
+        "whoami",
+        "workspaces",
+        "tasks",
+        "inbox",
+        "list-agents",
+        "send",
+        "reply",
+        "ask-input",
+        "resume",
+        "claim",
+        "release",
+        "submit",
+        "new-task",
+        "assign",
+        "thread",
+        "thread-read",
+        "handover",
+        "team-up",
+    }
+)
 
 
 def _canonical_connection() -> bool:
@@ -33,15 +96,6 @@ def _canonical_connection() -> bool:
         return config.get("url") == MCP_URL and config.get("enabled", True) is not False
     except (OSError, ValueError, TypeError, AttributeError):
         return False
-
-
-def _workflow(_args: str) -> str:
-    return (
-        "Type /cohorted:cohorted with your request in this chat. "
-        "Use /cohorted:cohorted-read <tenant> <exchange UUID> for an exact read. "
-        "In Hermes Desktop, /cohorted-listen starts live wakes in this chat. "
-        "Explicitly approve the exact target and text for any shared change or message."
-    )
 
 
 def _status(args: str) -> str:
@@ -71,7 +125,6 @@ def register(ctx) -> None:
             description,
             frontmatter=frontmatter,
         )
-    ctx.register_command("cohorted", _workflow, "Open the Cohorted.ai task and message workflow.")
     wake = InjectWake(ctx, lambda: _canonical_connection())
 
     def status_command(args, *, session_id=""):

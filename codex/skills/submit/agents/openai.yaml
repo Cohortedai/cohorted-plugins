@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted Submit"
+  short_description: "Submit a result for review"
+policy:
+  allow_implicit_invocation: true

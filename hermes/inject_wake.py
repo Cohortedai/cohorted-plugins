@@ -123,7 +123,7 @@ def _notice(event_id: str, receipt: dict[str, str], last_wake: int | None = None
     text = (
         f"COHORTED_EVENT {event_id} workspace={receipt['workspace']} "
         f"reference={receipt['reference']}\n"
-        "Fetch via a2a_fetch_delivery. Follow cohorted:cohorted.\n"
+        "Fetch via a2a_fetch_delivery. Follow cohorted:inbox.\n"
     )
     if last_wake is not None:
         text += f"COHORTED_LAST_WAKE max_wakes={last_wake}\n"

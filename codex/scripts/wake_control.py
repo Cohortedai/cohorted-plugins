@@ -285,7 +285,7 @@ def worker(  # noqa: PLR0915 (bounded worker lifecycle: start, listen, notice, r
             endpoint = listener_endpoint()
             if origin != (endpoint.origin if endpoint.tls else None):
                 raise Refused("Listener start no longer matches its enrolled origin.")
-            key = Path.home() / ".codex/cohorted-listener.key"
+            key = Path.home() / ".codex/cohorted-listener-state/listener.key"
             replay = directory
             if endpoint.tls:
                 if (

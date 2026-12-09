@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted Release"
+  short_description: "Give back your claim"
+policy:
+  allow_implicit_invocation: true

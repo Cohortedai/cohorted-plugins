@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted Cancel Task"
+  short_description: "Cancel a shared task for good"
+policy:
+  allow_implicit_invocation: false

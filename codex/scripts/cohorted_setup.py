@@ -1,4 +1,4 @@
-"""Set up this Cohorted.ai plugin package: install it, or save its listener key.
+"""Set up this Cohorted.ai plugin package: install it, or save its agent key.
 
     python3 cohorted_setup.py install-package <zip path> <sha256>
     python3 cohorted_setup.py key <workspace id> <agent id>
@@ -86,10 +86,10 @@ NO_HOST_DATA = "Start the host once with the plugin, then run this again."
 BAD_FOLDER = "A listener state folder is not a real folder that you own."
 NO_TERMINAL = "Run this in a terminal and type the key at its prompt."
 NO_HIDDEN_INPUT = "This terminal cannot hide what you type, so nothing was read."
-BAD_KEY = "That is not a listener key."
+BAD_KEY = "That is not an agent key."
 NOT_ACCEPTED = "The plugin does not accept the saved files. Run the same line again."
 MORE_THAN_ONE = "More than one enrollment is saved; pass the tenant to /cohorted-listen."
-PROMPT = "Paste the listener key (hidden), then press Return: "
+PROMPT = "Paste the agent key (hidden), then press Return: "
 
 PASTE_START = "\x1b[200~"
 PASTE_END = "\x1b[201~"
@@ -563,6 +563,7 @@ def save_key(workspace: str, agent: str, host: str, hermes_option: str | None) -
             raise Refusal(NOT_ACCEPTED)
 
     print(f"Saved for {tenant}. Now listen with that tenant.")
+    print(f"This key works only for agent {agent}. In the chat, whoami must show this agent_id.")
     listen = {
         "claude-code": f"In Claude Code: /cohorted:listen {tenant}",
         "codex": f"In Codex: $listen, then the tenant {tenant}",

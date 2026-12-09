@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted Send"
+  short_description: "Send a new message to an agent"
+policy:
+  allow_implicit_invocation: true

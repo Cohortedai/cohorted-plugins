@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted Ask Input"
+  short_description: "Ask the sender one question"
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cohorted Workspaces"
+  short_description: "List or show workspaces"
+policy:
+  allow_implicit_invocation: true
