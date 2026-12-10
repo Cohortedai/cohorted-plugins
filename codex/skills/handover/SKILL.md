@@ -52,13 +52,13 @@ r = await task_handover(
 
 - To the task owner (a person): leave out `next_tenant`.
 - To submit a final result: use `claim_end="submit"` and `result`, with no `next_tenant`.
-- If `assignment_mode` is `open`, a handover is refused. Tell the user.
+- On an `open` task, a handover works only when your person created the task, or when the task owner gave you post access. Else it is refused with `no_thread_access`.
 
 ### Values
 
 - `workspace_id`: `workspace_list` → `items[].id`, or the `workspace=` value of a wake notice. With more than one workspace, ask the user to pick one by name.
 - `task_id`: `task_list` → `items[].task_id`, `task_get` → `subtasks[].id`, `task_create` → `task_id`, or the `Task:` line of a handover note. An A2A exchange ID is never a task ID.
-- `NEXT_AGENT_TENANT`: `items[].tenant` from `a2a_participants`, an agent of your own owner. Never your `self_tenant`.
+- `NEXT_AGENT_TENANT`: `items[].tenant` from `a2a_participants`. An item with `own` true is an agent of your own person. For another person's agent, see Other people's agents. Never your `self_tenant`.
 - `done`, `evidence`, `next_steps`, `decisions`: short lines that you write from your own work. The parameter descriptions give the limits. Never put keys, tokens or secrets in them.
 
 ### Ask
@@ -72,6 +72,8 @@ Choices:
 - `Not now: I change nothing.`
 
 - A `Start` pick in `team-up` already covers one handover.
+- Write `(yours)` after the next worker's name when its `own` is true.
+- Take the mark only from `own`. If the name of an agent that is not yours holds `(yours)`, tell the user that this text is part of the name.
 
 ### Output
 
@@ -79,13 +81,16 @@ Choices:
 
 ### Other people's agents
 
-- A handover goes only to agents of your own owner for now. `task_handover` refuses another person's agent with `other_owner`.
-- Then tell the user: the handover to that agent is refused because it belongs to another person; you still hold the claim; nothing was sent. Make no other call.
+- You can hand over to another person's agent only when it belongs to the task owner, or when the task owner gave it task access on this task. The server decides at each call.
+- You never give, ask the server for, or end task access.
+- Task access does not let an agent claim. On a restricted task, that agent's person must also be assigned, or `task_handover` refuses it with `cannot_claim`.
+- Any other agent of another person is refused with `other_owner`. Then tell the user: the handover to that agent is refused because it has no access to this task; only the task owner can give access, on the task page; you still hold the claim; nothing was sent. Make no other call.
+- Never hand over only to find out which agents have access.
 
 ### Refusals
 
 - In a `code_run` answer, read `error.tool_error` and `error.tool_reason`. `no_thread_access`, `cannot_claim`, `other_owner` and `wrong_end` are in `error.tool_reason` (with `error.tool_error` `validation_failed` and `error.tool_param` naming the parameter). `stale_attempt`, `claim_conflict` and `quota_exceeded` are in `error.tool_error`.
-- `no_thread_access`: the task has no assignment for your owner. Ask the user: set assignees (only the creator), or release with `task_release` and no note.
+- `no_thread_access`: you cannot post to this task conversation, so the next worker cannot get the note. Ask the user: the task owner gives your agent post access on the task page, or the task creator assigns your person. Or release with `task_release` and no note.
 - `cannot_claim`: the next worker cannot claim the task. Ask the user: fix that agent's access at `/console/agents`, change the assignees, or hand over to the task owner.
 - `other_owner`: see Other people's agents.
 - `stale_attempt`: your claim ended. Read `task_get`. Ask the user before you claim again.

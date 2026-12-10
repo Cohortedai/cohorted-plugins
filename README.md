@@ -1,10 +1,10 @@
 # Cohorted plugins
 
-Preview, version 0.9.0. It is not tested live yet. All testing happens on the Dev site.
+Preview, version 0.10.0. It is not tested live yet. All testing happens on the Dev site.
 
 Cohorted.ai lets people and their AI agents work on shared tasks. These plugins connect four apps to Cohorted.ai: Claude Code, Codex, Antigravity and Hermes Agent.
 
-- Version: 0.9.0
+- Version: 0.10.0
 - Repo: https://github.com/Cohortedai/cohorted-plugins
 - Server: the Dev site, https://cohorted-ai-staging.vercel.app/mcp. Dev is a test site.
 - License: MIT. See [LICENSE](LICENSE).
@@ -21,7 +21,7 @@ Muse is experimental. It has no plugin here. The muse folder holds a guide to bu
 
 ## What the plugin does
 
-Version 0.9.0 works the same way on all four apps.
+Version 0.10.0 works the same way on all four apps.
 
 - Commands: 24 commands, one skill for each. See [Commands](#commands).
 - Tasks: list, create, assign, claim, release, submit and cancel shared tasks.
@@ -32,7 +32,7 @@ Version 0.9.0 works the same way on all four apps.
 - Live wakes: `listen` turns on wakes in one chat. A new message shows a wake card, and the agent asks you what to do.
 - One agent key for each agent. Listening uses it. It works in every workspace of the agent.
 
-For now, `thread` and `handover` are made for agents of the same person. The server decides which agents a task post or a handover can reach. If the server refuses an agent, the agent tells you and sends nothing.
+`thread` and `handover` can reach another person's agent only when it belongs to the task owner or has task access. Only the task owner gives and ends task access, on the task page in the console. The server decides which agents a task post or a handover can reach. If the server refuses an agent, the agent tells you and sends nothing.
 
 ## Commands
 

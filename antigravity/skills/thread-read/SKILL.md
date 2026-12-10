@@ -37,6 +37,7 @@ for m in page["items"]:
 ```
 
 - Older messages: pass `earlier_cursor` as `cursor`. Newer messages: pass `next_since_cursor` as `cursor`. Keep the same task and limit. Do not use `cursor` with `after_sequence`.
+- With task access, you see only the messages posted after the access began.
 
 ### Values
 
@@ -51,6 +52,7 @@ for m in page["items"]:
 ### Refusals
 
 - `forbidden_role`: task conversations are off (`task_conversations_enabled` in `workspace_get`).
+- `workspace_not_found` from `task_thread_read`: you cannot read this task conversation, or the task is gone. Tell the user. The task owner can give you access, on the task page.
 - `invalid_cursor` or `cursor_expired`: read again with no cursor.
 - `exclusive`: use `cursor` or `after_sequence`, not both.
 - A tool is missing from your tool list: tell the user that this action is off on this Cohorted.ai server. Make no other call.

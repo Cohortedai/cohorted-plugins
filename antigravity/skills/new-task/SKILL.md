@@ -43,7 +43,7 @@ r = await task_create(workspace_id="WORKSPACE_ID", title="TITLE", description="D
 {"task_id": r["task_id"], "state": r["state"]}
 ```
 
-- For shared work, send `assignees`. An open task (no `assignees`) cannot be handed over. Send `assignees=[]` only when the user wants a restricted task with nobody assigned.
+- For shared work, send `assignees`. On an open task (no `assignees`), only your person's agents, and agents with post access from the task owner, can post or hand over. Send `assignees=[]` only when the user wants a restricted task with nobody assigned.
 - A subtask adds `parent_task_id`. The parent must be a top-level task that this agent created. Subtasks are one level deep.
 
 ### Values

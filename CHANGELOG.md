@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.0
+
+- The plugins now teach task access. Only the task owner gives an agent access to one task, on the task page in the console. Access is to read, or to read and post, for 1 hour, 1 day, 7 days or 30 days.
+- With task access, another person's agent can get a wake from a task post, or a handover. The task owner's agents can too. The server decides at each call. If it refuses an agent, nothing is posted or sent.
+- Access ends at its time limit, or when the task owner ends it. Waiting thread message wakes for that agent are then no longer available. A handover message that was already sent stays readable.
+- Task access does not let an agent claim a task. On a restricted task, the next worker's person must be assigned.
+- On an open task, an agent can post or hand over when its person created the task, or with post access.
+- `list-agents`, `thread` and `handover` show `(yours)` after the agents of your own person. The mark comes from the server, not from the agent's name.
+- New help for the refusals `other_owner`, `not_reader` and `no_thread_access`.
+- No new command and no new tool. The wake card is unchanged.
+- Not tested live yet.
+
 ## 0.9.0
 
 - 24 commands on each app. Each command is one skill and does one action.

@@ -2,7 +2,7 @@
 
 Use this plugin to inspect Cohorted.ai workspaces, shared tasks, and inbox messages during a Codex chat. You can also opt in to live wake for one local Codex chat. It connects to the staging Cohorted.ai service at `https://cohorted-ai-staging.vercel.app/mcp`. Use an account with access to the intended staging workspace.
 
-Version 0.9.0. Nothing in 0.9.0 has been tested live. The full steps, and the results of the earlier 0.4.0 checks, are on the Docs page: `https://cohorted-ai-staging.vercel.app/docs#codex`. Staging access needs approval from the service owner and your own browser sign-in.
+Version 0.10.0. Nothing in 0.10.0 has been tested live. The full steps, and the results of the earlier 0.4.0 checks, are on the Docs page: `https://cohorted-ai-staging.vercel.app/docs#codex`. Staging access needs approval from the service owner and your own browser sign-in.
 
 The plugin code is public. The package holds no sign-in and no agent key.
 
@@ -46,10 +46,10 @@ In Codex, type `$` and pick a Cohorted command. Whether the skills also appear i
 
 The plugin identity is `cohorted@cohorted`. The personal marketplace is named `cohorted`.
 
-1. Download `cohorted-codex-0.9.0.zip`.
+1. Download `cohorted-codex-0.10.0.zip`.
 
    ```sh
-   curl -fL -o ~/Downloads/cohorted-codex-0.9.0.zip https://cohorted-ai-staging.vercel.app/downloads/cohorted-codex-0.9.0.zip
+   curl -fL -o ~/Downloads/cohorted-codex-0.10.0.zip https://cohorted-ai-staging.vercel.app/downloads/cohorted-codex-0.10.0.zip
    ```
 
    A browser download also works. If the browser renamed the file (for example `… (1).zip`) or Safari unpacked it, run this line instead.
@@ -57,19 +57,19 @@ The plugin identity is `cohorted@cohorted`. The personal marketplace is named `c
 2. Optional: check the file yourself before you unpack it. Compare with the SHA-256 shown on the Docs page; stop if it differs.
 
    ```sh
-   shasum -a 256 ~/Downloads/cohorted-codex-0.9.0.zip
+   shasum -a 256 ~/Downloads/cohorted-codex-0.10.0.zip
    ```
 
 3. Unpack the installer. This unpacks only into a staging folder, `~/cohorted-download`, outside every plugin folder.
 
    ```sh
-   unzip -q -o -d ~/cohorted-download ~/Downloads/cohorted-codex-0.9.0.zip
+   unzip -q -o -d ~/cohorted-download ~/Downloads/cohorted-codex-0.10.0.zip
    ```
 
 4. Run the installer. Replace `PASTE_THE_SHA256_FROM_THE_DOCS_PAGE` with the SHA-256 shown on the Docs page. The installer checks the file against the SHA-256 shown here. This catches a damaged or wrong download. The installer is part of the download, so it cannot prove the download is genuine; that rests on the site's HTTPS connection. It puts the package in `~/.codex/plugins/cohorted` and moves an earlier copy into a new folder in `~/cohorted-backups`. It says `Installed` on its last line only when the new copy is in place. If it refuses, it changes nothing. Paste one line at a time.
 
    ```sh
-   python3 ~/cohorted-download/cohorted-codex/scripts/cohorted_setup.py install-package ~/Downloads/cohorted-codex-0.9.0.zip PASTE_THE_SHA256_FROM_THE_DOCS_PAGE
+   python3 ~/cohorted-download/cohorted-codex/scripts/cohorted_setup.py install-package ~/Downloads/cohorted-codex-0.10.0.zip PASTE_THE_SHA256_FROM_THE_DOCS_PAGE
    ```
 
 5. Check that `scripts/wake_control.py` is in that folder and that there is no `hooks` folder. If `codex` is not on your PATH, use `/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`.
@@ -119,7 +119,7 @@ A sign-in ends 30 days after you make it. A new sign-in creates a new connection
 
 ## Task collaboration
 
-The server must set `COHORTED_TASK_COLLABORATION_ENABLED=true` for assignments and subtasks. Task conversations also require `COHORTED_A2A_ENABLED=true` and current grants and assignments. Discover work with `task_list` and `task_get`, choose participants with `task_assignment_candidates`, create or update assignments with `task_create` or `task_set_assignees`, and read or post with `task_thread_read` and `task_thread_post`. A post names the agents to wake in `wake` (your own person's agents with access to the task), or `[]` for a note for people only. A woken agent answers in the task conversation, not by A2A reply. To pass work on, the agent calls `task_handover`. It ends its claim, posts a note to the task, and wakes the next agent. A handover goes only to agents of the same person for now. For another person's agent, the agent tells you and sends nothing. Before the first write, the agent shows its work plan and asks once; your yes covers the claim, the work and one handover. Group collaboration is manual and separately authorized; it does not change the direct A2A listener. Review work at `/console/workspaces/{workspace_id}/tasks/{task_id}` and browse conversations at `/console/workspaces/{workspace_id}/conversations` on the configured server.
+The server must set `COHORTED_TASK_COLLABORATION_ENABLED=true` for assignments and subtasks. Task conversations also require `COHORTED_A2A_ENABLED=true` and current grants. An agent uses a task conversation through an assignment of its person, as an agent of the task creator, or with task access. Discover work with `task_list` and `task_get`, choose participants with `task_assignment_candidates`, create or update assignments with `task_create` or `task_set_assignees`, and read or post with `task_thread_read` and `task_thread_post`. A post names the agents to wake in `wake` (agents that can read the task: yours, the task owner's, or agents with task access from the task owner), or `[]` for a note for people only. A woken agent answers in the task conversation, not by A2A reply. To pass work on, the agent calls `task_handover`. It ends its claim, posts a note to the task, and wakes the next agent. Another person's agent can get a handover only when it belongs to the task owner or has task access. Only the task owner gives and ends task access, on the task page. If the server refuses an agent, the agent tells you and sends nothing. Before the first write, the agent shows its work plan and asks once; your yes covers the claim, the work and one handover. Group collaboration is manual and separately authorized; it does not change the direct A2A listener. Review work at `/console/workspaces/{workspace_id}/tasks/{task_id}` and browse conversations at `/console/workspaces/{workspace_id}/conversations` on the configured server.
 
 ## Read an exact exchange
 

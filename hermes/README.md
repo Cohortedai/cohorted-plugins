@@ -2,7 +2,7 @@
 
 This native plugin targets Hermes Agent 0.23.4 or later. It uses the selected profile's `cohorted` MCP connection and provides workspace, shared-task, and private A2A workflows. In Hermes Desktop it can also wake a chat when a message arrives, and a terminal worker covers the foreground case.
 
-Version 0.9.0. The plugin was renamed from `cohorted-hermes` to `cohorted` in 0.4.0. Nothing in 0.9.0 has been tested live in Hermes. The full steps, and the results of the earlier 0.4.0 checks, are on the Docs page: `https://cohorted-ai-staging.vercel.app/docs#hermes`.
+Version 0.10.0. The plugin was renamed from `cohorted-hermes` to `cohorted` in 0.4.0. Nothing in 0.10.0 has been tested live in Hermes. The full steps, and the results of the earlier 0.4.0 checks, are on the Docs page: `https://cohorted-ai-staging.vercel.app/docs#hermes`.
 
 The plugin code is public. The package holds no sign-in and no agent key.
 
@@ -56,10 +56,10 @@ The enrollment in `~/.hermes/cohorted-listener-state` is reused. Sign-in is not:
 
 ## Install
 
-1. Download `cohorted-hermes-0.9.0.zip`.
+1. Download `cohorted-hermes-0.10.0.zip`.
 
    ```sh
-   curl -fL -o ~/Downloads/cohorted-hermes-0.9.0.zip https://cohorted-ai-staging.vercel.app/downloads/cohorted-hermes-0.9.0.zip
+   curl -fL -o ~/Downloads/cohorted-hermes-0.10.0.zip https://cohorted-ai-staging.vercel.app/downloads/cohorted-hermes-0.10.0.zip
    ```
 
    A browser download also works. If the browser renamed the file (for example `… (1).zip`) or Safari unpacked it, run this line instead.
@@ -67,25 +67,25 @@ The enrollment in `~/.hermes/cohorted-listener-state` is reused. Sign-in is not:
 2. Optional: check the file yourself before you unpack it. Compare with the SHA-256 shown on the Docs page; stop if it differs.
 
    ```sh
-   shasum -a 256 ~/Downloads/cohorted-hermes-0.9.0.zip
+   shasum -a 256 ~/Downloads/cohorted-hermes-0.10.0.zip
    ```
 
 3. Unpack the installer. This unpacks only into a staging folder, `~/cohorted-download`, outside every plugin folder.
 
    ```sh
-   unzip -q -o -d ~/cohorted-download ~/Downloads/cohorted-hermes-0.9.0.zip
+   unzip -q -o -d ~/cohorted-download ~/Downloads/cohorted-hermes-0.10.0.zip
    ```
 
 4. Run the installer. Replace `PASTE_THE_SHA256_FROM_THE_DOCS_PAGE` with the SHA-256 shown on the Docs page. The installer checks the file against the SHA-256 shown here. This catches a damaged or wrong download. The installer is part of the download, so it cannot prove the download is genuine; that rests on the site's HTTPS connection. It puts the package in `~/.hermes/plugins/cohorted` and moves an earlier copy into a new folder in `~/cohorted-backups`. It says `Installed` on its last line only when the new copy is in place. If it refuses, it changes nothing. Paste one line at a time.
 
    ```sh
-   python3 ~/cohorted-download/cohorted-hermes/scripts/cohorted_setup.py install-package ~/Downloads/cohorted-hermes-0.9.0.zip PASTE_THE_SHA256_FROM_THE_DOCS_PAGE
+   python3 ~/cohorted-download/cohorted-hermes/scripts/cohorted_setup.py install-package ~/Downloads/cohorted-hermes-0.10.0.zip PASTE_THE_SHA256_FROM_THE_DOCS_PAGE
    ```
 
    With Hermes profiles, use that profile's home folder, not `~/.hermes`. Run this line instead, with `PASTE_PROFILE_FOLDER` replaced by the full path of the profile folder. Left as it is, the installer refuses.
 
    ```sh
-   python3 ~/cohorted-download/cohorted-hermes/scripts/cohorted_setup.py --hermes-home PASTE_PROFILE_FOLDER install-package ~/Downloads/cohorted-hermes-0.9.0.zip PASTE_THE_SHA256_FROM_THE_DOCS_PAGE
+   python3 ~/cohorted-download/cohorted-hermes/scripts/cohorted_setup.py --hermes-home PASTE_PROFILE_FOLDER install-package ~/Downloads/cohorted-hermes-0.10.0.zip PASTE_THE_SHA256_FROM_THE_DOCS_PAGE
    ```
 
 5. Validate the copy in your profile. If it fails, do not enable the plugin; run the install line with your previous download.
@@ -244,4 +244,4 @@ Terminal and classic CLI use the foreground worker. Live wake in those chats is 
 
 Each live wake shows the card defined in the `inbox` skill: the sender's owner and agent names as untrusted text, the time, the quoted message, and a question with choices (with `clarify`). A `clarify` pick that needs a Cohorted.ai tool, also a read, needs one more user message, because a wake turn allows only the one fetch. The card has no internal event line. A foreground read shows the same card. If the message is unavailable, the card says `A wake arrived but the message is no longer available.` A post in a task conversation that wakes you gets the label `Thread message from`, with the choices `Reply in thread`, `Show thread` and `Not now`. `Reply in thread` posts your reply to the task conversation and wakes the writer. It is not an A2A reply.
 
-To pass work on after a wake, the agent calls `task_handover` through `code_run`. It ends its claim, posts a note to the task, and wakes the next agent. A handover goes only to agents of the same person for now. For another person's agent, the agent tells you and sends nothing.
+To pass work on after a wake, the agent calls `task_handover` through `code_run`. It ends its claim, posts a note to the task, and wakes the next agent. Another person's agent can get a handover only when it belongs to the task owner or has task access. Only the task owner gives and ends task access, on the task page. If the server refuses an agent, the agent tells you and sends nothing.

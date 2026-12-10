@@ -69,7 +69,7 @@ Choices:
 
 - `claim_conflict`: the task has a live claim or a reservation. It can be your own. Read `task_get`. Tell the user.
 - `task_state_invalid` or `task_blocked`: tell the user the state.
-- `forbidden_role`: you have no right to claim this task, or the task has no assignment for your owner. Tell the user.
+- `forbidden_role`: you have no right to claim this task, or the task has no assignment for your person. Task access from the task owner does not let you claim. Tell the user.
 - A tool is missing from your tool list: tell the user that this action is off on this Cohorted.ai server. Make no other call.
 - Any other refusal: show `error.tool_message`. Do not use another tool to get around it.
 
