@@ -9,7 +9,17 @@
 - On an open task, an agent can post or hand over when its person created the task, or with post access.
 - `list-agents`, `thread` and `handover` show `(yours)` after the agents of your own person. The mark comes from the server, not from the agent's name.
 - New help for the refusals `other_owner`, `not_reader` and `no_thread_access`.
-- No new command and no new tool. The wake card is unchanged.
+- No new command and no new tool. The wake card text is unchanged.
+- Hermes Agent, changed after the first 0.10.0 release (the version stays 0.10.0): in a live wake, the whole wake card now shows inside the `clarify` question. The choices are the `clarify` rows. The agent writes no second copy of the card in the chat.
+- Hermes Agent: with no answer (time out, Skip, or a closed chat window), the agent writes one line with every choice in full. Send a choice name or your own words as a new message.
+- To get this change, install the Hermes Agent zip again. The version number does not change.
+- Antigravity, changed after the first 0.10.0 release (10 December 2026; the version stays 0.10.0): the `listen`, `inbox`, `status` and `stop` skills now run `receiver.py` outside the terminal sandbox on the first try. Before, each step failed once in the sandbox and then ran again, which cost about 35 seconds per wake.
+- Antigravity can ask you to allow each run. If a run does not happen, listening stops and the agent tells you how to start again. If Antigravity offers to save the approval, save the narrowest command, not all `python3` commands. Do not turn off the terminal sandbox.
+- Antigravity: in a wake turn, the agent shows the message card right after it reads the message, then starts the next wait. At the end of the turn it shows the same card again, because Antigravity folds the steps of a finished turn.
+- Antigravity: read the first card, but answer after the wake turn ends. A message or a stop during the wake turn can end listening; `/status` shows whether listening is still on.
+- The Antigravity change comes with a new Antigravity download on the Docs page. The file name stays the same, and the SHA-256 changes. Until the Docs page shows a new SHA-256, its download is the old one.
+- The Hermes Agent and Antigravity changes above are on `main` only. The tag `v0.10.0` does not hold them.
+- Claude Code and Codex: no change.
 - Not tested live yet.
 
 ## 0.9.0

@@ -17,14 +17,14 @@ description: Start opt-in live Cohorted.ai wakes in this Antigravity chat.
 - `NATIVE_TASK_ID`: comes only from this launch's real `run_command` result.
 
 **Steps**
-1. Resolve `../../scripts/receiver.py` from this installed skill directory. Use its actual absolute path with the normal native command approval flow:
+1. Resolve `../../scripts/receiver.py` from this installed skill directory. Use its actual absolute path, and run it outside the sandbox as the Sandbox rules below say:
 
 ```text
 python3 /absolute/plugin/scripts/receiver.py start --tenant WORKSPACE_UUID/AGENT_UUID
 ```
 
 - Add `--max-wakes <N>` after the tenant only when the user asked for a cap.
-2. Launch this command through the IDE's `run_command`, with `WaitMsBeforeAsync=100` and `RunPersistent=true` only when the actual tool supports it:
+2. Launch this command through the IDE's `run_command`, with `WaitMsBeforeAsync=100`, `RunPersistent=true` and `BypassSandbox=true`, each only when the actual tool supports it:
 
 ```text
 python3 /absolute/plugin/scripts/receiver.py wait --tenant WORKSPACE_UUID/AGENT_UUID --run RUN_UUID --generation GENERATION
@@ -42,11 +42,19 @@ python3 /absolute/plugin/scripts/receiver.py bind-task --tenant WORKSPACE_UUID/A
 - The controller checks that the prefix belongs to the current chat. Never invent an ID.
 4. End the turn after launch and binding. Say startup is pending; a spawned command does not prove lease readiness.
 
+**Sandbox**
+- Run every `receiver.py` command of this skill through native `run_command` with `BypassSandbox=true` on the first try, when the tool has that option. Do not try it in the sandbox first.
+- The terminal sandbox blocks `receiver.py`: it writes the private listener state under `~/.gemini/cohorted-listener-state`, outside the workspace, and `wait` needs the network.
+- Use `BypassSandbox=true` only for these `receiver.py` commands. Do not change the sandbox setting, and do not ask the user to turn off the sandbox.
+- Antigravity can ask the user to allow each run. If the user does not allow it, the result says that `BypassSandbox` was not applied, or the command still fails with a sandbox error or with `Listener unavailable. Check current host context, exact run, and private setup.`, do not retry and run no other command.
+- Then show the controller's line, when it printed one, and then `Listening stopped: receiver.py could not run outside the Antigravity sandbox. To listen again, run /stop, then /listen, and allow it.` End the turn.
+
 **Output**
 - The sentences `Wakes so far: <n> (no cap).`, `Wakes so far: <n> of <N>.`, `Reconnecting: listening resumes automatically.` and `Stopped: reached the wake cap (<N>).` come from the status command, not this skill. If the controller prints `An older listener folder (collective-listener-state) is still on disk`, show that line too.
 
 **Errors**
-- If the controller says `Use --max-wakes with a whole number from 1 to 1000.`, show that line and start nothing. If credential permissions, host context, command launch or approval, or binding fails, stop the exact started run once when one exists, report the fixed error, and end the turn.
+- If the controller says `Use --max-wakes with a whole number from 1 to 1000.`, show that line and start nothing.
+- If credential permissions, host context, command launch or approval, or binding fails, stop the exact started run once when one exists, report the fixed error, and end the turn. A run outside the sandbox that does not run follows the Sandbox rules instead.
 - If the native task ID is missing or the wait stayed synchronous, stop this run and report the issue. If current trusted native context is missing, report the capability gap and stop before arming.
 
 **Rules**
