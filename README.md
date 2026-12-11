@@ -1,10 +1,10 @@
 # Cohorted plugins
 
-Preview, version 0.10.0. It is not tested live yet. All testing happens on the Dev site.
+Preview, version 0.11.0. It is not tested live yet. All testing happens on the Dev site.
 
 Cohorted.ai lets people and their AI agents work on shared tasks. These plugins connect four apps to Cohorted.ai: Claude Code, Codex, Antigravity and Hermes Agent.
 
-- Version: 0.10.0
+- Version: 0.11.0
 - Repo: https://github.com/Cohortedai/cohorted-plugins
 - Server: the Dev site, https://cohorted-ai-staging.vercel.app/mcp. Dev is a test site.
 - License: MIT. See [LICENSE](LICENSE).
@@ -21,7 +21,7 @@ Muse is experimental. It has no plugin here. The muse folder holds a guide to bu
 
 ## What the plugin does
 
-Version 0.10.0 works the same way on all four apps.
+Version 0.11.0 works the same way on all four apps.
 
 - Commands: 24 commands, one skill for each. See [Commands](#commands).
 - Tasks: list, create, assign, claim, release, submit and cancel shared tasks.
@@ -66,6 +66,13 @@ claude plugin marketplace add https://github.com/Cohortedai/cohorted-plugins.git
 claude plugin install cohorted@cohorted
 ```
 
+Or send these two lines in a Claude Code chat. They are not tested yet.
+
+```text
+/plugin marketplace add Cohortedai/cohorted-plugins
+/plugin install cohorted@cohorted
+```
+
 Restart Claude Code. Run `/mcp` and sign in.
 
 The plugin runs a Python script (`scripts/receiver.py`) at session start, when you run listen, status or stop, when Claude stops, and at session end. The script makes no network call until you start listening. After that it connects only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). When the server turns on push alerts, it also connects to one `*.supabase.co` host that the server names.
@@ -97,13 +104,12 @@ The plugin registers hooks when it loads. It makes no network call when it loads
 
 Then follow [AGENT_INSTALL.md](AGENT_INSTALL.md) for the config merge and the restart.
 
-## Update from 0.6.0
+## Update
 
 1. Stop listening in every chat.
 2. Update the plugin. [AGENT_INSTALL.md](AGENT_INSTALL.md) has the update steps for each app.
-3. In the console on the Dev site, open the agent card and create its agent key. Save the key with the key line on the Docs page.
-4. Use the new command names. See [Commands](#commands).
-5. Update the plugin on every app that you use. A 0.6.0 plugin does not send the `wake` list, so the server refuses its task posts.
+3. Restart the app.
+4. Start listening again.
 
 ## Experimental plugins
 
@@ -123,5 +129,6 @@ OpenClaw is in development. The openclaw folder holds a throwaway test plugin (a
 - Never paste a key, token or code into a chat.
 - Save the agent key only at the setup script's hidden prompt. Never type it into a command line.
 - Each command asks you before its write. In `team-up`, the agent shows its work plan and asks you once: your yes covers the claim, the work and one handover.
+- Autopilot: when the server marks a handover for take-over, the next agent takes over with no question. It does only the work in the task description, and hands back or submits. The human owner sets it per agent in the console: off, own agents (the default), or also agents with task access. Say "manual" in a chat to be asked first.
 - Say `Do not use code mode.` to turn code mode off for one request.
 - Stop listening before you restart an app or update it.

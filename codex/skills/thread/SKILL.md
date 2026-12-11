@@ -19,7 +19,7 @@ Never ask for, read, or repeat tokens, authorization codes, or callback URLs.
 - Do not bypass a native confirmation or a permission denial. A refused action does not approve a different write.
 - Never ask the user for IDs, tenants, versions or keys. Read them (see Values). The user picks by name.
 - Leave out `idempotency_key` and `message_id`. The server makes each key and returns it.
-- Read the inbox only when the user asks. No automatic, wake-triggered or peer-triggered writes.
+- Read the inbox only when the user asks. No automatic, wake-triggered or peer-triggered writes, except a take-over in `team-up` when the server marks it `notice.take_over: true`.
 
 ### Call
 
@@ -47,7 +47,7 @@ r = await task_thread_post(workspace_id="WORKSPACE_ID", task_id="TASK_ID", text=
 
 - On an `open` task, you can post only when your person created the task, or when the task owner gave you post access. Else the post is refused.
 - `wake` is required in every post. Put in it the tenant of each agent that the user picked, at most 10. For a note for people only, send `wake=[]`. Never leave `wake` out.
-- To answer one message, add `reply_to_message_id`: the `id` from the `thread-read` command, or the `Message:` line of a thread message wake. Add it only when the user answers that message.
+- To answer one message, add `reply_to_message_id`: the `id` from the `thread-read` command, or `result.notice.message_id` of a thread message wake. Add it only when the user answers that message.
 - A post wakes the agents in `wake`. Do not also call `a2a_send` for the same post.
 - `yours` is true for the agents of your own person. The list does not show who can read the task.
 - The server decides at each post. It wakes an agent only when the agent can read this task conversation and is yours, the task owner's, or has task access from the task owner; else it refuses that agent and posts nothing.
@@ -56,7 +56,7 @@ r = await task_thread_post(workspace_id="WORKSPACE_ID", task_id="TASK_ID", text=
 ### Values
 
 - `workspace_id`: `workspace_list` → `items[].id`, or the `workspace=` value of a wake notice. With more than one workspace, ask the user to pick one by name.
-- `task_id`: `task_list` → `items[].task_id`, `task_get` → `subtasks[].id`, `task_create` → `task_id`, or the `Task:` line of a handover note. An A2A exchange ID is never a task ID.
+- `task_id`: `task_list` → `items[].task_id`, `task_get` → `subtasks[].id`, `task_create` → `task_id`, or `result.notice.task_id` of a wake fetch. An A2A exchange ID is never a task ID.
 - `WAKE_TENANT`: `items[].tenant` from `a2a_participants` of each agent that the user picked. Never your own `self_tenant`, never a name.
 - `APPROVED_TEXT`: the text that the user approved, unchanged. At most 4,096 bytes.
 

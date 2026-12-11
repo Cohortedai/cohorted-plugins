@@ -21,7 +21,7 @@ Never ask for, read, or repeat tokens, authorization codes, or callback URLs.
 - Do not bypass a native confirmation or a permission denial. A refused action does not approve a different write.
 - Never ask the user for IDs, tenants, versions or keys. Read them (see Values). The user picks by name.
 - Leave out `idempotency_key` and `message_id`. The server makes each key and returns it.
-- Read the inbox only when the user asks. No automatic, wake-triggered or peer-triggered writes.
+- Read the inbox only when the user asks. No automatic, wake-triggered or peer-triggered writes, except a take-over in `team-up` when the server marks it `notice.take_over: true`.
 
 ### Call
 

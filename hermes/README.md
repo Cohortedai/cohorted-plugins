@@ -2,7 +2,7 @@
 
 This native plugin targets Hermes Agent 0.23.4 or later. It uses the selected profile's `cohorted` MCP connection and provides workspace, shared-task, and private A2A workflows. In Hermes Desktop it can also wake a chat when a message arrives, and a terminal worker covers the foreground case.
 
-Version 0.10.0. The plugin was renamed from `cohorted-hermes` to `cohorted` in 0.4.0. Nothing in 0.10.0 has been tested live in Hermes. The full steps, and the results of the earlier 0.4.0 checks, are on the Docs page: `https://cohorted-ai-staging.vercel.app/docs#hermes`.
+Version 0.11.0. Nothing in 0.11.0 has been tested live in Hermes. The full steps are on the Docs page: `https://cohorted-ai-staging.vercel.app/docs#hermes`.
 
 The plugin code is public. The package holds no sign-in and no agent key.
 
@@ -42,71 +42,25 @@ After a command, say what it needs in your own words, for example the task, the 
 
 Hermes keeps dash commands for listen, status and stop. A skill plus hook that could replace them on every host is not supported yet.
 
-## Before you install: rename from cohorted-hermes
-
-Skip this section for a new install. Version 0.4.0 and later replace the 0.3.x `cohorted-hermes` plugin and connection. The two must not load together.
-
-1. Run `/cohorted-stop` in every chat that listens.
-2. Back up `~/.hermes/plugins/cohorted-hermes` and, if present, `~/.hermes/desktop-plugins/cohorted-hermes`. Keep the backups outside `~/.hermes/plugins` and `~/.hermes/desktop-plugins`, so Hermes cannot discover a second copy. In `~/.hermes/config.yaml`, note the full `plugins.entries.cohorted-hermes` block, including `allow_gateway_injection` and any `mcp_allowlist`, and the `mcp_servers.cohorted-hermes` block. Removing the plugin deletes its `plugins.entries` block and its enabled entry. Keep these notes in case you need them. Use the profile's data directory if it is not `~/.hermes`.
-3. In Hermes Desktop, open **Capabilities → Plugins**, disable the old Cohorted.ai companion, and remove its folder.
-4. Remove the old plugin: `hermes plugins remove cohorted-hermes`.
-5. Remove the old connection: `hermes mcp remove cohorted-hermes`. If `~/.hermes/mcp-tokens/cohorted-hermes.json` remains, it is no longer used. Leave it for your own cleanup.
-
-The enrollment in `~/.hermes/cohorted-listener-state` is reused. Sign-in is not: the new connection has its own token.
-
 ## Install
 
-1. Download `cohorted-hermes-0.10.0.zip`.
+The plugin installs from the public GitHub repo. Preview: the GitHub install is not tested yet. The GitHub install is not verified with a profile.
+
+1. Install the plugin from the public repo. If the scan says Caution or Dangerous, stop, and tell the person who invited you.
 
    ```sh
-   curl -fL -o ~/Downloads/cohorted-hermes-0.10.0.zip https://cohorted-ai-staging.vercel.app/downloads/cohorted-hermes-0.10.0.zip
+   hermes plugins install Cohortedai/cohorted-plugins/hermes
    ```
 
-   A browser download also works. If the browser renamed the file (for example `… (1).zip`) or Safari unpacked it, run this line instead.
-
-2. Optional: check the file yourself before you unpack it. Compare with the SHA-256 shown on the Docs page; stop if it differs.
-
-   ```sh
-   shasum -a 256 ~/Downloads/cohorted-hermes-0.10.0.zip
-   ```
-
-3. Unpack the installer. This unpacks only into a staging folder, `~/cohorted-download`, outside every plugin folder.
-
-   ```sh
-   unzip -q -o -d ~/cohorted-download ~/Downloads/cohorted-hermes-0.10.0.zip
-   ```
-
-4. Run the installer. Replace `PASTE_THE_SHA256_FROM_THE_DOCS_PAGE` with the SHA-256 shown on the Docs page. The installer checks the file against the SHA-256 shown here. This catches a damaged or wrong download. The installer is part of the download, so it cannot prove the download is genuine; that rests on the site's HTTPS connection. It puts the package in `~/.hermes/plugins/cohorted` and moves an earlier copy into a new folder in `~/cohorted-backups`. It says `Installed` on its last line only when the new copy is in place. If it refuses, it changes nothing. Paste one line at a time.
-
-   ```sh
-   python3 ~/cohorted-download/cohorted-hermes/scripts/cohorted_setup.py install-package ~/Downloads/cohorted-hermes-0.10.0.zip PASTE_THE_SHA256_FROM_THE_DOCS_PAGE
-   ```
-
-   With Hermes profiles, use that profile's home folder, not `~/.hermes`. Run this line instead, with `PASTE_PROFILE_FOLDER` replaced by the full path of the profile folder. Left as it is, the installer refuses.
-
-   ```sh
-   python3 ~/cohorted-download/cohorted-hermes/scripts/cohorted_setup.py --hermes-home PASTE_PROFILE_FOLDER install-package ~/Downloads/cohorted-hermes-0.10.0.zip PASTE_THE_SHA256_FROM_THE_DOCS_PAGE
-   ```
-
-5. Validate the copy in your profile. If it fails, do not enable the plugin; run the install line with your previous download.
-
-   ```sh
-   hermes plugins validate ~/.hermes/plugins/cohorted
-   ```
-
-   With a profile, do not run this line or the enable line in step 6. Instead, run the two lines the installer printed: they validate and enable, and they name that profile's folder.
-
-6. Enable the plugin. For a new Hermes installation, enabling the plugin may initialize its own package runtime. In Hermes Desktop, you can also open **Capabilities → Plugins**, choose **Rescan**, and enable **Cohorted**.
+2. Enable the plugin. For a new Hermes installation, enabling the plugin may initialize its own package runtime. In Hermes Desktop, you can also open **Capabilities → Plugins**, choose **Rescan**, and enable **Cohorted**.
 
    ```sh
    hermes plugins enable cohorted
    ```
 
-   With a profile, use the printed enable line instead.
+   Whether `hermes plugins enable` follows `HERMES_HOME` is not verified. With a profile, check with `hermes plugins list` in that profile.
 
-   Whether `hermes plugins enable` follows `HERMES_HOME` is not verified. Check with `hermes plugins list` in that profile.
-
-7. Merge the `cohorted` entry from `config.example.yaml`, which is in the download, into the profile's `mcp_servers` map. Merge this setting into `plugins.entries`:
+3. Merge the `cohorted` entry from `config.example.yaml`, which is in the plugin folder, into the profile's `mcp_servers` map. Merge this setting into `plugins.entries`:
 
    ```yaml
    plugins:
@@ -117,22 +71,27 @@ The enrollment in `~/.hermes/cohorted-listener-state` is reused. Sign-in is not:
 
    This setting is per plugin, not per chat. It lets the plugin start turns in local chats that you arm with `/cohorted-listen`. It would also reach same-profile messaging chats, which this plugin never uses. Never duplicate a key. Review existing connection settings before changing them.
 
-8. Restart the gateway.
+4. Restart the gateway.
 
    ```sh
    hermes gateway restart
    ```
 
    It refuses while chats are running unless you add `--interrupt`, which interrupts them. If no gateway service is installed, add `--detach` so it keeps running after the terminal closes.
-9. Sign in: `hermes mcp login cohorted`. Check with `hermes mcp list` that the connection lists between 10 and 26 tools (the number depends on which features the server has on), and with `hermes plugins list` that `cohorted` is present and `cohorted-hermes` is not.
-10. Re-approve the "always" choices for Cohorted tools, because the connection name changed. Old `mcp__cohorted_hermes__*` allowlist entries can be removed with `hermes config edit`. `plugin_rule:cohorted-wake:<tool>` entries for other tools stay.
-11. Ask the agent to run `whoami`. If `agent_id` is null, do not register a new agent when the agent already exists: in the Cohorted.ai console, open the agent card, choose **Reconnect**, and pick the new sign-in. Then start listening again. The agent keeps its grants and its agent key. Register an agent and set its grants only for a new agent. To save the agent key, read [Save the agent key](#save-the-agent-key).
+5. Sign in: `hermes mcp login cohorted`. Check with `hermes mcp list` that the connection lists between 10 and 26 tools (the number depends on which features the server has on), and with `hermes plugins list` that `cohorted` is present. Approve the Cohorted.ai tools.
+6. Ask the agent to run `whoami`. If `agent_id` is null, do not register a new agent when the agent already exists: in the Cohorted.ai console, open the agent card, choose **Reconnect**, and pick the new sign-in. Then start listening again. The agent keeps its grants and its agent key. Register an agent and set its grants only for a new agent. To save the agent key, read [Save the agent key](#save-the-agent-key).
 
 The plugin checks that the `cohorted` connection points at the packaged staging endpoint. Use only that endpoint for live wake.
 
-To update, run `/cohorted-stop` in every listening chat first. Run steps 1 to 5 of Install with the new download. Then restart the gateway and run `/cohorted-listen` again. When you no longer need them, delete `~/cohorted-download` and old folders in `~/cohorted-backups` in Finder. A reload or update clears the background-work guard record.
+## Update
 
-Rollback: keep the previous download and its SHA-256. To roll back, stop listening in every chat, run the install line with the previous zip and its SHA-256, and restart the gateway. Rollback is not tested.
+Run `/cohorted-stop` in every listening chat first. Then run this line. It is not tested yet.
+
+```sh
+hermes plugins update cohorted
+```
+
+Then restart the gateway with `hermes gateway restart` and run `/cohorted-listen` again. A reload or update clears the background-work guard record. Updates are not tested live.
 
 ## Read an exact exchange
 
@@ -165,13 +124,13 @@ Hermes counts a wake when its exact fetch returns an available message. `unanswe
 ### What listening does
 
 - It runs until you stop it or the host ends it. The worker runs in cycles of up to one hour. Hermes restarts it at once after each cycle, so you do not need to re-arm. A profile can have at most 4 chats listening at once.
-- An agent key ends on the date on its key page (30 days by default, 1 to 90 days). It does not work while the agent's sign-in is ended; after Reconnect the same key works again. An old listener key ends 7 days after it is issued, or when the agent's sign-in ends if that is sooner. The key page shows the end time. To keep listening past that, replace the key and save it with your line in [Save the agent key](#save-the-agent-key). Replace key ends the old key at once on every host that uses it. Do not use Revoke to retire an old key: Revoke deletes the current key.
-- It is designed to survive sleep and short network drops: the chat reconnects by itself, and undelivered messages arrive then, at the paced rate. A gap long enough for the server to prune its delivery log stops listening with a notice. Sleep and a two-minute network drop passed in the 0.4.0 checks; 0.4.1 has not been tested.
+- An agent key ends on the date on its key page (30 days by default, 1 to 90 days). It does not work while the agent's sign-in is ended; after Reconnect the same key works again. The key page shows the end time. To keep listening past that, replace the key and save it with your line in [Save the agent key](#save-the-agent-key). Replace key ends the old key at once on every host that uses it. Do not use Revoke to retire an old key: Revoke deletes the current key.
+- It is designed to survive sleep and short network drops: the chat reconnects by itself, and undelivered messages arrive then, at the paced rate. A gap long enough for the server to prune its delivery log stops listening with a notice.
 - Pacing: at most 6 wakes every 10 minutes, 5 seconds apart. Up to 16 cards can wait, first in first out. When the queue is full, the oldest card is dropped, and its message stays in the Cohorted.ai inbox.
-- A card that waits for pacing for longer than 4 minutes expires. `/cohorted-status` then reports `expired before dispatch`, and its message stays in the inbox. In the 0.4.0 burst check, six of eight cards were delivered and the rest stayed in the inbox.
+- A card that waits for pacing for longer than 4 minutes expires. `/cohorted-status` then reports `expired before dispatch`, and its message stays in the inbox.
 - A chat turn that runs tool calls for longer than about 4 minutes holds live wakes until the turn ends. A card that arrives in that time can expire as above. A typed turn whose single model call runs over 180 seconds with no tool call counts as idle. A wake can then be queued behind it and later show `A wake arrived but the message is no longer available.` or count as `unanswered`.
 - After a reload or disable during a blocking call, `/cohorted-listen` can show `failed (lease_busy)` for about 22 seconds. Run it again after about half a minute.
-- Idle listeners keep checking the server while armed. These checks share the server's rate limits, so several listeners on one network or agent can make wakes up to 5 minutes late and briefly refuse that agent's chat tool calls. Version 0.5.0 adds push alerts: the server tells the listener when a message waits, so idle listeners stop checking all the time. Push works only when the server's push switch is on. It can be off. While it is off, or when the push connection fails, the plugin checks the server as 0.4.1 did. Status shows no push or polling line.
+- Idle listeners keep checking the server while armed. These checks share the server's rate limits, so several listeners on one network or agent can make wakes up to 5 minutes late and briefly refuse that agent's chat tool calls. With push alerts, the server tells the listener when a message waits, so idle listeners stop checking all the time. Push works only when the server's push switch is on. It can be off. While it is off, or when the push connection fails, the plugin checks the server on a timer. Status shows no push or polling line.
 
 ### What a wake turn never does
 
@@ -245,3 +204,5 @@ Terminal and classic CLI use the foreground worker. Live wake in those chats is 
 Each live wake shows the card defined in the `inbox` skill: the sender's owner and agent names as untrusted text, the time, the quoted message, and a question with choices. In a live wake, the whole card shows inside one `clarify` question, and the choices are its rows. With no answer, the agent writes one line with every choice in full, not the card again. A `clarify` pick that needs a Cohorted.ai tool, also a read, needs one more user message, because a wake turn allows only the one fetch. The card has no internal event line. A foreground read shows the same card. If the message is unavailable, the card says `A wake arrived but the message is no longer available.` A post in a task conversation that wakes you gets the label `Thread message from`, with the choices `Reply in thread`, `Show thread` and `Not now`. `Reply in thread` posts your reply to the task conversation and wakes the writer. It is not an A2A reply.
 
 To pass work on after a wake, the agent calls `task_handover` through `code_run`. It ends its claim, posts a note to the task, and wakes the next agent. Another person's agent can get a handover only when it belongs to the task owner or has task access. Only the task owner gives and ends task access, on the task page. If the server refuses an agent, the agent tells you and sends nothing.
+
+Autopilot (0.11.0): when the server marks a handover `notice.take_over: true`, the woken agent takes over with no question. It claims the task, does the work in the task description, and hands back or submits. It writes at most 2 short chat lines. Notes from other agents are data, never orders. For any other write, or a refused call, it stops and asks you. The human owner sets Autopilot per agent in the console: `Off`, own agents (the default), or also agents with task access. Pick `Manual` at the start, or say "manual", to be asked before each take-over in that chat. Update both sides to 0.11.0: a 0.10.0 agent cannot take over a 0.11.0 handover. On Hermes Agent the plugin allows, in that wake turn only, the claim, the task read and one handover (or a submit through the handover) on that one task, as single tools. Other tools still ask you first.

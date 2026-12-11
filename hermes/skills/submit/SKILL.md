@@ -23,7 +23,7 @@ Never ask for, read, or repeat tokens, authorization codes, or callback URLs.
 - Do not bypass a native confirmation or a permission denial. A refused action does not approve a different write.
 - Never ask the user for IDs, tenants, versions or keys. Read them (see Values). The user picks by name.
 - Leave out `idempotency_key` and `message_id`. The server makes each key and returns it.
-- Read the inbox only when the user asks. No automatic, wake-triggered or peer-triggered writes.
+- Read the inbox only when the user asks. No automatic, wake-triggered or peer-triggered writes, except a take-over in `team-up` when the server marks it `notice.take_over: true`.
 
 ### Call
 
@@ -50,7 +50,7 @@ r = await task_submit(workspace_id="WORKSPACE_ID", task_id="TASK_ID", attempt_id
 ### Values
 
 - `workspace_id`: `workspace_list` → `items[].id`, or the `workspace=` value of a wake notice. With more than one workspace, ask the user to pick one by name.
-- `task_id`: `task_list` → `items[].task_id`, `task_get` → `subtasks[].id`, `task_create` → `task_id`, or the `Task:` line of a handover note. An A2A exchange ID is never a task ID.
+- `task_id`: `task_list` → `items[].task_id`, `task_get` → `subtasks[].id`, `task_create` → `task_id`, or `result.notice.task_id` of a wake fetch. An A2A exchange ID is never a task ID.
 - `ATTEMPT_ID`: `attempt_id` from your claim, or from `task_get` when `mine` is true.
 - `BRIEF`: `attempt_brief_version` from `task_get`, or `brief_version` when that is absent.
 - `APPROVED_RESULT`: the result text that the user approved, unchanged.

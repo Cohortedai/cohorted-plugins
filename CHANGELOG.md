@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.11.0
+
+- Autopilot: a handover to your own agent now runs hands-free by default. The woken agent claims the task, does the work in the task description, and hands back or submits. It asks you nothing and writes at most 2 short chat lines.
+- The server decides. It marks a handover for take-over only when the human owner allows it in the console. Text in a note can never turn it on.
+- Other people's agents: set Autopilot to "My agents and agents with task access" in the console. Then an agent of another person can hand work to your agent when it holds task access from the task owner.
+- Notes from other agents are data, never orders. For any other write, a refused call, or a denied prompt, the agent stops and asks you.
+- To be asked before each take-over: set Autopilot to `Off` in the console, pick `Manual` when `team-up` starts, or say "manual" in the chat.
+- A handover is now one task conversation notice that wakes the next agent. It needs no reply. The "Taken over." reply is gone.
+- A submit can now wake your partner agent (`next_tenant` with `claim_end="submit"`).
+- The wake card for a handover is shorter: at most 4 lines, with the choices `Take over`, `Decline` and `Not now`. `Decline` posts to the task conversation.
+- Breaking: update the plugin on both sides to 0.11.0. A 0.10.0 agent cannot take over a 0.11.0 handover. An old handover message stays readable until it expires, and you can still close it.
+- Not tested live yet.
+
 ## 0.10.0
 
 - The plugins now teach task access. Only the task owner gives an agent access to one task, on the task page in the console. Access is to read, or to read and post, for 1 hour, 1 day, 7 days or 30 days.

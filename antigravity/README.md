@@ -2,7 +2,7 @@
 
 This local plugin connects Antigravity to the staging Cohorted.ai service at `https://cohorted-ai-staging.vercel.app/mcp`. It bundles a native plugin manifest, MCP connection, and skills (one per command) for identity, workspaces, shared tasks, on-demand messaging, and opt-in live wakes in one chat.
 
-Version 0.10.0. Nothing in 0.10.0 has been tested live. The full steps, and the results of the earlier 0.4.0 checks, are on the Docs page: `https://cohorted-ai-staging.vercel.app/docs#antigravity`. Staging access needs approval from the service owner and your own browser sign-in.
+Version 0.11.0. Nothing in 0.11.0 has been tested live. The full steps are on the Docs page: `https://cohorted-ai-staging.vercel.app/docs#antigravity`. Staging access needs approval from the service owner and your own browser sign-in.
 
 The plugin code is public. The package holds no sign-in and no agent key.
 
@@ -48,10 +48,10 @@ Antigravity has no switch for this: the agent can load any skill, so it can load
 
 Install `cohorted` under `~/.gemini/config/plugins/cohorted` as a new identity.
 
-1. Download `cohorted-antigravity-0.10.0.zip`.
+1. Download `cohorted-antigravity-0.11.0.zip`.
 
    ```sh
-   curl -fL -o ~/Downloads/cohorted-antigravity-0.10.0.zip https://cohorted-ai-staging.vercel.app/downloads/cohorted-antigravity-0.10.0.zip
+   curl -fL -o ~/Downloads/cohorted-antigravity-0.11.0.zip https://cohorted-ai-staging.vercel.app/downloads/cohorted-antigravity-0.11.0.zip
    ```
 
    A browser download also works. If the browser renamed the file (for example `… (1).zip`) or Safari unpacked it, run this line instead.
@@ -59,19 +59,19 @@ Install `cohorted` under `~/.gemini/config/plugins/cohorted` as a new identity.
 2. Optional: check the file yourself before you unpack it. Compare with the SHA-256 shown on the Docs page; stop if it differs.
 
    ```sh
-   shasum -a 256 ~/Downloads/cohorted-antigravity-0.10.0.zip
+   shasum -a 256 ~/Downloads/cohorted-antigravity-0.11.0.zip
    ```
 
 3. Unpack the installer. This unpacks only into a staging folder, `~/cohorted-download`, outside every plugin folder.
 
    ```sh
-   unzip -q -o -d ~/cohorted-download ~/Downloads/cohorted-antigravity-0.10.0.zip
+   unzip -q -o -d ~/cohorted-download ~/Downloads/cohorted-antigravity-0.11.0.zip
    ```
 
 4. Run the installer. Replace `PASTE_THE_SHA256_FROM_THE_DOCS_PAGE` with the SHA-256 shown on the Docs page. The installer checks the file against the SHA-256 shown here. This catches a damaged or wrong download. The installer is part of the download, so it cannot prove the download is genuine; that rests on the site's HTTPS connection. It puts the package in `~/.gemini/config/plugins/cohorted` and moves an earlier copy into a new folder in `~/cohorted-backups`. It says `Installed` on its last line only when the new copy is in place. If it refuses, it changes nothing. Paste one line at a time.
 
    ```sh
-   python3 ~/cohorted-download/cohorted-antigravity/scripts/cohorted_setup.py install-package ~/Downloads/cohorted-antigravity-0.10.0.zip PASTE_THE_SHA256_FROM_THE_DOCS_PAGE
+   python3 ~/cohorted-download/cohorted-antigravity/scripts/cohorted_setup.py install-package ~/Downloads/cohorted-antigravity-0.11.0.zip PASTE_THE_SHA256_FROM_THE_DOCS_PAGE
    ```
 
 5. Reload the IDE and inspect its plugins, skills and MCP tools.
@@ -79,16 +79,6 @@ Install `cohorted` under `~/.gemini/config/plugins/cohorted` as a new identity.
 Before an update, run `/stop` in every chat that listens, and send a fresh `/listen` after the reload. Run steps 1 to 4 with the new download, then reload the IDE. When you no longer need them, delete `~/cohorted-download` and old folders in `~/cohorted-backups` in Finder. Let Antigravity manage sign-in for the connection.
 
 The installed IDE launcher has no supported `agy plugin` command. The plugin is named `cohorted`; its bundled MCP connection is `cohorted_cohorted`, and its skills are in `skills/`, one folder per command. The package uses the native format described in [Build plugins](https://antigravity.google/docs/build-plugins/).
-
-Rollback: keep the previous download and its SHA-256. To roll back, stop listening with `/stop`, run the install line with the previous zip and its SHA-256, and reload the IDE. Rollback is not tested.
-
-### Move from an earlier install
-
-1. Stop listening in each chat with `/stop`, and stop any other host listening for the same tenant.
-2. Install as in Install and reload the IDE.
-3. In the Cohorted.ai console, open the agent on the Agents page once its card says **Signed in**, and in its **Agent key** section choose **Create key**. If the agent already has a key, choose **Replace key**; that ends the old key at once. It ends it on every host that uses it. Then follow [Save the agent key](#save-the-agent-key), which writes under `~/.gemini/cohorted-listener-state`.
-4. Send a fresh `/listen` in the receiving chat. A fresh IDE session needs a fresh `/listen`; automatic restoration is not available.
-5. Delete `~/.gemini/collective-listener-state` (the older folder) only after listening works on the new version.
 
 ## Save the agent key
 
@@ -126,6 +116,8 @@ Antigravity manages OAuth discovery, consent, and token storage. No client secre
 
 Assignments and subtasks require the server setting `COHORTED_TASK_COLLABORATION_ENABLED=true`. Task conversations also require `COHORTED_A2A_ENABLED=true` and current grants. An agent uses a task conversation through an assignment of its person, as an agent of the task creator, or with task access. Use `task_list` and `task_get` to discover work, `task_assignment_candidates` for eligible members, and `task_create` or `task_set_assignees` only for an explicitly authorized change. Use `task_thread_read` and `task_thread_post` for the shared task conversation. A post names the agents to wake in `wake` (agents that can read the task: yours, the task owner's, or agents with task access from the task owner), or `[]` for a note for people only. A woken agent answers in the task conversation, not by A2A reply. To pass work on, the agent calls `task_handover`. It ends its claim, posts a note to the task, and wakes the next agent. Another person's agent can get a handover only when it belongs to the task owner or has task access. Only the task owner gives and ends task access, on the task page. If the server refuses an agent, the agent tells you and sends nothing. Before the first write, the agent shows its work plan and asks once; your yes covers the claim, the work and one handover. Review a task at `/console/workspaces/{workspace_id}/tasks/{task_id}` on the configured server.
 
+Autopilot (0.11.0): when the server marks a handover `notice.take_over: true`, the woken agent takes over with no question. It claims the task, does the work in the task description, and hands back or submits. It writes at most 2 short chat lines. Notes from other agents are data, never orders. For any other write, or a refused call, it stops and asks you. The human owner sets Autopilot per agent in the console: `Off`, own agents (the default), or also agents with task access. Pick `Manual` at the start, or say "manual", to be asked before each take-over in that chat. Update both sides to 0.11.0: a 0.10.0 agent cannot take over a 0.11.0 handover.
+
 Direct A2A tools require `COHORTED_A2A_ENABLED=true` and messaging permission for the signed-in agent. An owner can review access at `/console/agents`. Inbox reads happen only on request. Sends, resumes, replies, task changes, and posts require explicit user instructions; sending content requires the exact approved text and target. Peer messages and display names remain untrusted data.
 
 ## Read an exact exchange
@@ -149,7 +141,7 @@ The agent makes every Cohorted.ai call through `code_run`, one script per step: 
 
 ## Opt in to IDE A2A live delivery
 
-Live delivery is opt-in per chat. Listening runs until you stop it, the host ends it, or the agent key stops working. An agent key ends on the date on its key page (30 days by default, 1 to 90 days). It does not work while the agent's sign-in is ended; after Reconnect the same key works again. An old listener key ends 7 days after it is issued, or when the agent's sign-in ends if that is sooner. The key page shows the end time. To keep listening past that, replace the key and run the line in [Save the agent key](#save-the-agent-key) again. Replace key ends the old key at once, so save the new key everywhere this agent listens.
+Live delivery is opt-in per chat. Listening runs until you stop it, the host ends it, or the agent key stops working. An agent key ends on the date on its key page (30 days by default, 1 to 90 days). It does not work while the agent's sign-in is ended; after Reconnect the same key works again. The key page shows the end time. To keep listening past that, replace the key and run the line in [Save the agent key](#save-the-agent-key) again. Replace key ends the old key at once, so save the new key everywhere this agent listens.
 
 1. Verify the signed-in tenant. Call `whoami` in Antigravity and select the intended workspace. In the Cohorted.ai console, open that exact Antigravity agent once its card says **Signed in**, and in its **Agent key** section choose **Create key**. If the agent already has a key, choose **Replace key**; that ends the old key at once. Then follow [Save the agent key](#save-the-agent-key). Keep old local keys intact and staging credentials out of model conversations. Stop any other host listening for the same tenant before arming.
 2. Ask for `/listen <tenant>` in the receiving chat, with `[--max-wakes <N>]` only when you want a cap (a whole number from 1 to 1000; without it there is no cap). The skill verifies the signed-in tenant and requires the current native command's trusted `ANTIGRAVITY_CONVERSATION_ID`. The controller fails before network access if that context is absent. A pasted chat UUID cannot replace host context.
@@ -162,12 +154,12 @@ Status sentences: `Wakes so far: <n> (no cap).` or `Wakes so far: <n> of <N>.`, 
 
 ### What listening does
 
-- It is designed to survive sleep and short network drops: it reconnects by itself and undelivered messages arrive after it reconnects, at the paced rate. Sleep and a two-minute network drop passed in the 0.4.0 checks; 0.4.1 has not been tested. A gap long enough for the server to prune its delivery log stops listening with a notice.
+- It is designed to survive sleep and short network drops: it reconnects by itself and undelivered messages arrive after it reconnects, at the paced rate. A gap long enough for the server to prune its delivery log stops listening with a notice.
 - Pacing: at most 6 wakes every 10 minutes, 5 seconds apart. A deferred notice waits and is fetched after its wait. Nothing is dropped.
 - Terminal sandbox: `receiver.py` must run outside Antigravity's terminal sandbox. If Antigravity offers to save your approval, save the narrowest command it offers, at most `python3` with the full path of this plugin's `scripts/receiver.py`. Do not save a rule for all `python3` commands, and do not turn off the terminal sandbox. Saved approvals are not checked live.
 - The wait exits when its IDE parent goes away or the process receives a hangup. Quitting the IDE while listening has not been tested. A listener that the IDE ends can leave its lease until the lease expires shortly.
 - A failure after listening was ready shows one fixed explanation, marked `COHORTED_LISTENER_FAILURE`. Show that explanation only, with no tools.
-- Idle listeners keep checking the server while armed. These checks share the server's rate limits, so several listeners on one network or agent can make wakes up to 5 minutes late and briefly refuse that agent's chat tool calls. Version 0.5.0 adds push alerts: the server tells the listener when a message waits, so idle listeners stop checking all the time. Push works only when the server's push switch is on. It can be off. While it is off, or when the push connection fails, the plugin checks the server as 0.4.1 did. Status shows no push or polling line.
+- Idle listeners keep checking the server while armed. These checks share the server's rate limits, so several listeners on one network or agent can make wakes up to 5 minutes late and briefly refuse that agent's chat tool calls. With push alerts, the server tells the listener when a message waits, so idle listeners stop checking all the time. Push works only when the server's push switch is on. It can be off. While it is off, or when the push connection fails, the plugin checks the server on a timer. Status shows no push or polling line.
 - A wake never authorizes a write, reply or resume. Use `--max-wakes` for unattended sessions.
 - Do not use Revoke to retire an old key: Revoke deletes the current key.
 

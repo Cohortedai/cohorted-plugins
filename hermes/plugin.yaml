@@ -1,6 +1,6 @@
 name: cohorted
 label: Cohorted
-version: 0.10.0
+version: 0.11.0
 description: Use Cohorted.ai in local Hermes Agent sessions.
 kind: standalone
 requires_hermes: ">=0.23.4"
