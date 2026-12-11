@@ -112,6 +112,45 @@ COMMON_FIELDS = {
 }
 FIELDS = COMMON_FIELDS | {"max_wakes", "window", "last_dispatch_at"}
 LEGACY_FIELDS = COMMON_FIELDS | {"expires"}
+# Antigravity hooks (`hooks.json`). A hook never reads peer text: it injects only fixed words,
+# UUIDs from the local record, the opaque reference and whole numbers.
+HOOK_EVENTS = ("SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop")
+# The server's code mode write tools (`cohorted.code_mode.CODE_MODE_WRITES`, pinned by a test).
+HOOK_WRITE_TOOLS = frozenset(
+    {
+        "task_create",
+        "task_claim",
+        "task_release",
+        "task_submit",
+        "task_set_assignees",
+        "task_thread_post",
+        "task_handover",
+        "a2a_send",
+        "a2a_reply",
+        "a2a_request_input",
+        "a2a_resume",
+    }
+)
+HOOK_SERVERS = ("cohorted", "cohorted_cohorted")
+HOOK_EAGER_TOOL = re.compile(r"mcp_cohorted(?:_cohorted)?_(code_run|a2a_fetch_delivery)")
+HOOK_REASON = re.compile(r"[A-Z_]{1,40}")
+HOOK_INPUT_LIMIT = 4 * 1024 * 1024
+HOOK_LOG_LIMIT = 64 * 1024
+HOOK_LIVE_PHASES = ("starting", "ready", "reconnecting")
+HOOK_ALLOW = {"decision": "allow"}
+HOOK_ASK = {
+    "decision": "ask",
+    "reason": "Cohorted.ai: this code_run script can write. Approve it only if you asked for "
+    "this work.",
+}
+HOOK_CLAIMED = (
+    "Cohorted.ai hook: this delivery is claimed. Do not run receiver.py consume. Fetch it once, "
+    "as the inbox skill says."
+)
+HOOK_STOPPED = (
+    "COHORTED_STOPPED run={run}\n"
+    "Cohorted.ai hook: listening is stopped in this chat. Do not run receiver.py stop."
+)
 
 
 class Ended(Exception):
@@ -377,8 +416,9 @@ def control(  # noqa: PLR0911, PLR0912, PLR0915 (serialized command dispatch)
     task=None,
     credential=None,
     max_wakes=None,
+    conversation=None,
 ):
-    conversation = current_conversation()
+    conversation = conversation or current_conversation()
     if not isinstance(tenant, str) or not re.fullmatch(f"{UUID}/{UUID}", tenant):
         raise Refused("Use the verified workspace/agent tenant UUIDs.")
     private_directory(directory)
@@ -1720,7 +1760,197 @@ def parse_max_wakes(values, action):
     return int(values[0])
 
 
+def hook_record(directory, conversation=None):
+    """The listener record, or None when there is none or it belongs to another chat."""
+    record = read_record(directory / "ide-request.json")
+    if not record:
+        return None
+    validate_request(record, cleanup=True, legacy=True)
+    if conversation is not None and record["conversation"] != conversation:
+        return None
+    return record
+
+
+def cohorted_call(tool_call):
+    """(tool name, arguments) of a Cohorted.ai MCP call, lazy or eager (review D5), or None."""
+    if not isinstance(tool_call, dict):
+        return None
+    name, args = tool_call.get("name"), tool_call.get("args")
+    if name == "call_mcp_tool":
+        if isinstance(args, dict) and args.get("ServerName") in HOOK_SERVERS:
+            return args.get("ToolName"), args.get("Arguments")
+        return None
+    eager = HOOK_EAGER_TOOL.fullmatch(name) if isinstance(name, str) else None
+    return (eager[1], args) if eager else None
+
+
+def hook_claim(directory, conversation, record):
+    """Claim this chat's waiting delivery once (atomic in `control`), or None."""
+    if not (
+        active(record)
+        and record["phase"] == "notified"
+        and record["receipt"]
+        and not record["consumed"]
+        and record["task"] is not None
+        # The old `wait` holds `worker.lock` until it exits; a successor `wait` before then fails.
+        and not worker_running(directory)
+    ):
+        return None
+    try:
+        text = control(
+            directory,
+            "consume",
+            record["tenant"],
+            record["run"],
+            record["generation"],
+            record["task"],
+            conversation=conversation,
+        )
+    except Refused:
+        return None  # a lost claim: the model runs `consume` as before
+    return f"{text}\n{HOOK_CLAIMED}"
+
+
+def hook_session_start(directory):
+    """Clear a dead run: claimed, live phase, and no worker holds `worker.lock`."""
+
+    def dead(record):
+        return (
+            record is not None
+            and active(record)
+            and record["claimed"]
+            and record["phase"] in HOOK_LIVE_PHASES
+        )
+
+    if not dead(hook_record(directory)):
+        return {}, "none"
+    with lock(directory / "control.lock"):
+        record = hook_record(directory)
+        if not dead(record) or worker_running(directory):
+            return {}, "none"
+        persist(directory, record, phase="stopped", reason=CAP_STOP if cap_reached(record) else "")
+    return {}, "reaped"
+
+
+def hook_pre_invocation(directory, conversation, payload):
+    record = hook_record(directory, conversation)
+    if record is None:
+        return {}, "none"
+    typed = payload.get("lastUserInput")
+    if isinstance(typed, str) and typed.strip() == "/stop" and active(record):
+        control(directory, "stop", record["tenant"], record["run"], conversation=conversation)
+        text, word = HOOK_STOPPED.format(run=record["run"]), "stopped"
+    else:
+        text, word = hook_claim(directory, conversation, record), "claimed"
+    if text is None:
+        return {}, "none"
+    return {"injectSteps": [{"systemMessage": {"systemMessage": text}}]}, word
+
+
+def hook_pre_tool(payload):
+    """Rule R1: ask before a `code_run` script that can write (review D4: `ask`)."""
+    call = cohorted_call(payload.get("toolCall"))
+    if call is None or call[0] != "code_run":
+        return HOOK_ALLOW, "allow"
+    try:
+        arguments = call[1]
+        if isinstance(arguments, str):  # the docs do not say if `Arguments` is an object or text
+            arguments = json.loads(arguments)
+        code = arguments["code"]
+        writes = not isinstance(code, str) or any(name in code for name in HOOK_WRITE_TOOLS)
+    except (LookupError, TypeError, ValueError, RecursionError):
+        writes = True
+    return (HOOK_ASK, "ask-code-run") if writes else (HOOK_ALLOW, "allow")
+
+
+def hook_post_tool(directory, conversation, payload):
+    """A failed wake fetch ends the run, as the inbox skill says."""
+    call = cohorted_call(payload.get("toolCall"))
+    if call is None or call[0] != "a2a_fetch_delivery" or not payload.get("error"):
+        return {}, "none"
+    record = hook_record(directory, conversation)
+    if record is None or record["phase"] != "consumed":
+        return {}, "none"
+    control(directory, "stop", record["tenant"], record["run"], conversation=conversation)
+    return {}, "fetch-failed"
+
+
+def hook_stop(directory, conversation, payload):
+    """Catch a delivery that arrived in the turn's last model call: continue once."""
+    if (
+        payload.get("terminationReason") != "NO_TOOL_CALL"
+        or payload.get("continuationActive") is not False
+        or payload.get("executionNum") != 0
+        or payload.get("error")
+    ):
+        return {}, "none"
+    record = hook_record(directory, conversation)
+    text = record and hook_claim(directory, conversation, record)
+    if not text:
+        return {}, "none"
+    return {"decision": "continue", "reason": text}, "continue"
+
+
+def hook_log(directory, line):
+    """One line per hook run: time, event, result word. No IDs and no user text (plan 3.6)."""
+    path = directory / "hooks.log"
+    try:
+        size = path.lstat().st_size
+    except FileNotFoundError:
+        size = 0
+    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW
+    if size > HOOK_LOG_LIMIT:
+        flags |= os.O_TRUNC
+    with os.fdopen(os.open(path, flags, 0o600), "a", encoding="utf-8") as stream:
+        stream.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {line}\n")
+
+
+def run_hook(argv):
+    """Answer one Antigravity hook. Fails open: on any error, the default answer (review D9)."""
+    event = argv[0] if len(argv) == 1 and argv[0] in HOOK_EVENTS else None
+    default = HOOK_ALLOW if event == "PreToolUse" else {}
+    answer, word, directory, payload = default, "none", None, {}
+    try:
+        # Hooks never create the state folder: it exists only after the first /listen.
+        directory = DEFAULT_STATE if DEFAULT_STATE.is_dir() else None
+        data = sys.stdin.buffer.read(HOOK_INPUT_LIMIT + 1)
+        if len(data) > HOOK_INPUT_LIMIT:
+            raise ValueError("hook input too large")
+        payload = json.loads(data)
+        if not isinstance(payload, dict):
+            raise ValueError("hook input is not an object")
+        conversation = payload.get("conversationId")
+        if not isinstance(conversation, str) or not re.fullmatch(UUID, conversation):
+            conversation = None
+        chat = directory is not None and conversation is not None
+        if event == "PreToolUse":
+            answer, word = hook_pre_tool(payload)
+        elif event == "SessionStart" and directory is not None:
+            answer, word = hook_session_start(directory)
+        elif event == "PreInvocation" and chat:
+            answer, word = hook_pre_invocation(directory, conversation, payload)
+        elif event == "PostToolUse" and chat:
+            answer, word = hook_post_tool(directory, conversation, payload)
+        elif event == "Stop" and chat:
+            answer, word = hook_stop(directory, conversation, payload)
+    except Refused:
+        answer, word = default, "none"
+    except Exception:
+        answer, word = default, "error"
+    print(json.dumps(answer), flush=True)
+    if directory is not None and event is not None:
+        line = f"{event} {word}"
+        reason = payload.get("terminationReason") if isinstance(payload, dict) else None
+        if event == "Stop" and isinstance(reason, str) and HOOK_REASON.fullmatch(reason):
+            line += f" reason={reason}"
+        with suppress(OSError):
+            hook_log(directory, line)
+    return 0
+
+
 def main():
+    if sys.argv[1:2] == ["hook"]:
+        return run_hook(sys.argv[2:])
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument(
         "action", choices=("start", "bind-task", "wait", "consume", "continue", "status", "stop")

@@ -22,7 +22,7 @@ description: Stop opt-in live Cohorted.ai wakes in this Codex chat.
    - A loopback installation uses `$HOME/.codex/cohorted-listener-state/listener.key`.
    - An HTTPS installation uses its own origin and tenant enrollment under `$HOME/.codex/cohorted-listener-state`.
 3. Resolve `../../scripts/wake_control.py` relative to this loaded skill's directory.
-4. Run the controller through the normal shell tool and approval flow. Allow up to 40 seconds.
+4. Run the controller through the normal shell tool. Always request the host's escalation for this exact command (`sandbox_permissions: "require_escalated"`) with a short reason: it writes listener state under `~/.codex` and its worker needs network, so it never works inside the workspace sandbox. Allow up to 40 seconds.
 
 ```text
 python3 /absolute/path/to/packaged/scripts/wake_control.py stop --tenant WORKSPACE_UUID/AGENT_UUID
@@ -30,7 +30,7 @@ python3 /absolute/path/to/packaged/scripts/wake_control.py stop --tenant WORKSPA
 
 **Errors**
 The controller needs `~/.codex` listener state and the Cohorted.ai server from the installed MCP manifest.
-- If the workspace sandbox blocks that access, request normal Codex approval for this exact invocation through the host's escalation option. Honor denial and report the block.
+- If the output names the Codex sandbox, ask again with escalation. Do not retry the same way. Honor denial and report the block.
 - If the controller says `Use --max-wakes with a whole number from 1 to 1000.`, show that line and start nothing.
 - If the controller refuses with `Already listening. Stop listening first to change --max-wakes.`, show that line.
 - If the controller prints `An older listener folder (collective-listener-state) is still on disk`, show that line too.
@@ -49,7 +49,7 @@ The controller needs `~/.codex` listener state and the Cohorted.ai server from t
 **Rules**
 - Never read or display the key.
 - Do not inspect or echo the UUID, search files or logs, use peer text, or guess an ID.
-- Do not use permission bypass flags, run a replacement command, or ask the user to open Terminal.
+- Do not use permission bypass flags, run a replacement command, or ask the user to open Terminal. Escalation is the normal approval flow, not a bypass.
 - Listening survives sleep and short network drops; when the connection returns, the controller reconnects and undelivered messages arrive.
 - A stop request ends the listener. If it has not ended about 35 seconds later, the controller sends one termination signal, which asks it to stop the same way.
 - When the action is `start` and the user asked for a cap, add `--max-wakes <N>` at the end of that command. Keep the user's number unchanged.

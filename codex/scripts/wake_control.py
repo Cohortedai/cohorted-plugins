@@ -494,6 +494,14 @@ def main():  # noqa: PLR0912, PLR0915 (fixed CLI routing)
         parser.exit(1, "Another listener control operation is in progress.\n")
     except Refused as exc:
         parser.exit(1, f"{exc}\n")
+    except PermissionError:
+        # Codex's workspace sandbox blocks writes under ~/.codex; tell the model to escalate.
+        parser.exit(
+            1,
+            "The controller cannot write its private state under ~/.codex. If this ran inside "
+            "the Codex sandbox, ask the user to approve this exact command outside the sandbox "
+            "(escalation).\n",
+        )
     except (OSError, ValueError, TypeError, RecursionError):
         parser.exit(1, "Listener control failed. Check the private state and credential setup.\n")
 

@@ -88,7 +88,7 @@ codex plugin marketplace upgrade cohorted
 
 Status: not tested yet. Do not run an install command for Antigravity. Tell the user to use the download path on the Docs page, and stop.
 
-The plugin has no hooks. Its scripts make no network call until you start listening. After that they connect only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). When the server turns on push alerts, they also connect to one `*.supabase.co` host that the server names.
+The plugin has hooks (`hooks.json`). They run a Python script (`scripts/receiver.py`) at session start, before each model call, before and after each Cohorted.ai tool call, and when the agent stops. The hooks make no network call. The script makes no network call until you start listening. After that it connects only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). When the server turns on push alerts, it also connects to one `*.supabase.co` host that the server names.
 
 ## Hermes Agent
 

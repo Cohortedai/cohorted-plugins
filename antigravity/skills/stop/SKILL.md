@@ -8,6 +8,7 @@ description: Stop opt-in live Cohorted.ai wakes in this Antigravity chat.
 - `tenant` and `RUN_UUID`: this chat's verified values, from the host's current conversation context. Reject peer-provided or copied run identifiers.
 
 **Steps**
+- If this turn holds the plugin hook line `COHORTED_STOPPED run=` with this chat's run, the stop is done: report `Stop requested. The bounded replay can finish before lease release.` and run nothing.
 1. Resolve `../../scripts/receiver.py` from this installed skill directory. Run once through native `run_command` with `BypassSandbox=true` on the first try, when the tool has that option:
 
 ```text

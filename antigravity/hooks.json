@@ -1,0 +1,30 @@
+{
+  "cohorted": {
+    "enabled": true,
+    "SessionStart": [
+      {"type": "command", "command": "python3 ./scripts/receiver.py hook SessionStart", "timeout": 10}
+    ],
+    "PreInvocation": [
+      {"type": "command", "command": "python3 ./scripts/receiver.py hook PreInvocation", "timeout": 10}
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "call_mcp_tool|mcp_cohorted_.*",
+        "hooks": [
+          {"type": "command", "command": "python3 ./scripts/receiver.py hook PreToolUse", "timeout": 10}
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "call_mcp_tool|mcp_cohorted_.*",
+        "hooks": [
+          {"type": "command", "command": "python3 ./scripts/receiver.py hook PostToolUse", "timeout": 10}
+        ]
+      }
+    ],
+    "Stop": [
+      {"type": "command", "command": "python3 ./scripts/receiver.py hook Stop", "timeout": 10}
+    ]
+  }
+}

@@ -6,7 +6,7 @@ Version 0.11.0. Nothing in 0.11.0 has been tested live. The full steps are on th
 
 The plugin code is public. The package holds no sign-in and no agent key.
 
-The plugin has no hooks. Its scripts make no network call until you start listening. After that they connect only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). When the server turns on push alerts, they also connect to one `*.supabase.co` host that the server names.
+The plugin has hooks (`hooks.json`). They run a Python script (`scripts/receiver.py`) at session start, before each model call, before and after each Cohorted.ai tool call, and when the agent stops. The hooks make no network call. The script makes no network call until you start listening. After that it connects only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). When the server turns on push alerts, it also connects to one `*.supabase.co` host that the server names.
 
 Your staging account needs workspace access and the appropriate agent grants.
 
@@ -130,6 +130,57 @@ Warning: `code_run` can now write, not only read. It can create, claim, release 
 
 The agent makes every Cohorted.ai call through `code_run`, one script per step: reads and writes, at most 10 writes per script. The wake fetch, `task_cancel` and `a2a_cancel` stay single tool calls. Your yes to the agent's work plan is the safety step. The server operator turns it on with `COHORTED_CODE_MODE_ENABLED`. Without it, the agent uses the single tools. Say `Do not use code mode.` to turn it off for a request.
 
+With hooks on, Antigravity asks before each `code_run` script that can write, unless you chose "Always allow" for `code_run`.
+
+## Hooks
+
+Not tested live. Without hooks the plugin works as before; the hooks only make some steps shorter or safer.
+
+- `SessionStart`: a new chat clears a listener run whose `wait` process has ended, so a new `/listen` can start.
+- `PreInvocation`: before each model call, it claims a waiting delivery for this chat, so the agent does not run `receiver.py consume`. A typed `/stop` stops listening in this chat at once.
+- `PreToolUse`: before a Cohorted.ai tool call, it asks you to approve a `code_run` script that can write. Scripts that only read go on as before.
+- `PostToolUse`: after a Cohorted.ai tool call, a failed wake fetch stops listening, as the inbox skill says.
+- `Stop`: when the agent stops, a delivery that arrived during its last model call is handled at once, one time.
+
+Each hook run adds one line to `~/.gemini/cohorted-listener-state/hooks.log`: the time, the hook name and one result word. The log holds no IDs and no text from you or from peers. It exists only after your first `/listen`. No new line after a step means the hook did not run.
+
+To turn the hooks off, turn off the `cohorted` hook group in Antigravity's Customizations.
+
+The IDE may not run plugin hooks. If no log line shows in the IDE, you can paste this block into `~/.gemini/config/hooks.json` by hand. The installer never writes that file. To undo, remove the `cohorted` group from that file. If still no log line shows, write your full home folder path in place of `~`.
+
+```json
+{
+  "cohorted": {
+    "enabled": true,
+    "SessionStart": [
+      {"type": "command", "command": "python3 ~/.gemini/config/plugins/cohorted/scripts/receiver.py hook SessionStart", "timeout": 10}
+    ],
+    "PreInvocation": [
+      {"type": "command", "command": "python3 ~/.gemini/config/plugins/cohorted/scripts/receiver.py hook PreInvocation", "timeout": 10}
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "call_mcp_tool|mcp_cohorted_.*",
+        "hooks": [
+          {"type": "command", "command": "python3 ~/.gemini/config/plugins/cohorted/scripts/receiver.py hook PreToolUse", "timeout": 10}
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "call_mcp_tool|mcp_cohorted_.*",
+        "hooks": [
+          {"type": "command", "command": "python3 ~/.gemini/config/plugins/cohorted/scripts/receiver.py hook PostToolUse", "timeout": 10}
+        ]
+      }
+    ],
+    "Stop": [
+      {"type": "command", "command": "python3 ~/.gemini/config/plugins/cohorted/scripts/receiver.py hook Stop", "timeout": 10}
+    ]
+  }
+}
+```
+
 ## Troubleshooting
 
 - If the service is unreachable, check staging and its `/healthz` and `/readyz` endpoints. An unauthenticated GET to `https://cohorted-ai-staging.vercel.app/.well-known/oauth-protected-resource/mcp` should advertise `https://cohorted-ai-staging.vercel.app/mcp` as the resource.
@@ -138,6 +189,7 @@ The agent makes every Cohorted.ai call through `code_run`, one script per step: 
 - If an A2A tool result shows only the warning line, check that the server runs the version with text results. Antigravity should get the full result as text. If only the warning appears, report the tool name and host version.
 - If a later connection fails, retain the host version, failing stage, and sanitized error. Keep server authentication policy and private credentials within their existing boundaries.
 - Keep tokens, authorization codes, callback URLs, and token-store contents out of diagnostic reports.
+- If `/listen` says a run is already active after its `wait` process ended, open a new chat: with hooks on, a new chat clears a listener that has no worker.
 
 ## Opt in to IDE A2A live delivery
 
@@ -167,4 +219,4 @@ Run, generation, and native task IDs are retained in the receiving chat's truste
 
 Private state stays at `~/.gemini/cohorted-listener-state`. The controller uses `ide-request.json`. Records from earlier versions and the agent key stay where they were. Optional absolute `--state-dir` and `--credential-file` paths support an explicitly selected private setup. For staging, omit `--credential-file` so the controller selects the origin-bound enrolled key. Use the same path for all commands in one run. Preserve prior replay state when reconciling a replay reset.
 
-Live wake for Antigravity depends on the IDE's native command runner and its completion notification. Hook injection and private host APIs are outside this package. Offline tests and strict loader validation cannot prove a completed real A2A wake or durable listening across an IDE restart.
+Live wake for Antigravity depends on the IDE's native command runner and its completion notification. Live wake still needs the IDE's background command and its completion notice; the hooks only shorten the wake turn. Offline tests and strict loader validation cannot prove a completed real A2A wake or durable listening across an IDE restart.

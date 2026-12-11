@@ -12,6 +12,13 @@
 - The wake card for a handover is shorter: at most 4 lines, with the choices `Take over`, `Decline` and `Not now`. `Decline` posts to the task conversation.
 - Breaking: update the plugin on both sides to 0.11.0. A 0.10.0 agent cannot take over a 0.11.0 handover. An old handover message stays readable until it expires, and you can still close it.
 - Not tested live yet.
+- Antigravity, changed after the first 0.11.0 release (12 December 2026; the version stays 0.11.0): the plugin now has hooks (`hooks.json`). They run at session start, before each model call, before and after each Cohorted.ai tool call, and when the agent stops. The hooks make no network call.
+- Antigravity: a wake needs one step less. A hook claims the waiting delivery before the model call, so the agent does not run `receiver.py consume`.
+- Antigravity: a `code_run` script that can write now asks you first, unless you chose "Always allow" for `code_run`.
+- Antigravity: a typed `/stop` stops listening from the hook. A new chat clears a listener run whose `wait` process has ended.
+- Antigravity: each hook run adds one line to `~/.gemini/cohorted-listener-state/hooks.log` (time, hook name, one result word; no IDs and no text).
+- Antigravity: it is not proven that the IDE runs plugin hooks. Without hooks the plugin works as before.
+- To get the Antigravity change, install the Antigravity plugin again. The version number does not change. Not tested live yet.
 
 ## 0.10.0
 
