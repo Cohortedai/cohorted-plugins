@@ -607,6 +607,8 @@ class InjectWake:
                 inflight["answered"] = True
                 arm.turn_observed += 1
                 inflight["take_over"] = _take_over(result)
+                took_over = inflight["take_over"] is not None
+            logger.info("cohorted live wake: take_over=%s", took_over)  # boolean only
         except Exception:
             # No traceback: an error here must not carry any part of the result into a log.
             logger.debug("cohorted live wake result hook failed open")

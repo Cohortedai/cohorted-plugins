@@ -2,7 +2,7 @@
 
 This file is for the AI agent. The user gave you the prompt from the README or the Docs page.
 
-Status: preview, version 0.11.0. Not tested live yet.
+Status: preview, version 0.11.1. Not tested live yet.
 
 The owner name is exactly `Cohortedai` and the repo is `cohorted-plugins`. If the user's link differs, stop and tell the user.
 
@@ -18,7 +18,7 @@ The owner name is exactly `Cohortedai` and the repo is `cohorted-plugins`. If th
 8. Never run `claude plugin marketplace remove` while Cohorted is installed. First run `claude plugin uninstall cohorted@cohorted --keep-data`.
 9. Stop listening before an install or update.
 10. Do not touch other plugins. Do not touch Cursor, OpenCode or OpenClaw.
-11. Before you write `allow_gateway_injection: true`, or any `trust` or `tools` setting, show the user the exact lines and what they allow. Wait for the user's yes. If the user does not say yes, tell the user to merge the block by hand.
+11. Before you write `allow_gateway_injection: true` (by hand or with `hermes config set`), or any `trust` or `tools` setting, show the user the exact lines and what they allow. Wait for the user's yes. If the user does not say yes, tell the user to set it by hand.
 12. Run only commands that also appear on the Cohorted Docs page at https://cohorted-ai-staging.vercel.app/docs. If a command in this file is not on that page, stop and tell the user.
 13. Never open, print or copy `listener.key`, `listener.tenant`, `mcp-tokens`, or any file in a `*-listener-state` folder. Listing file names with `find` is allowed.
 14. Never delete a file or folder. Do not use `rm` or `rmtree`. The user moves folders in Finder.
@@ -38,6 +38,8 @@ claude plugin install cohorted@cohorted
 Tell the user to restart Claude Code, run `/mcp` and sign in (rule 7). Then stop.
 
 Check: `claude plugin list` shows `cohorted@cohorted` enabled.
+
+Tell the user to type the full command name in Claude Code, for example `/cohorted:list-agents`. A plain `/list-agents` may run Claude Code's own session list instead.
 
 The plugin runs a Python script (`scripts/receiver.py`) at session start, when you run listen, status or stop, when Claude stops, and at session end. The script makes no network call until you start listening. After that it connects only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). When the server turns on push alerts, it also connects to one `*.supabase.co` host that the server names.
 
@@ -68,6 +70,8 @@ Tell the user to restart the app and to install Cohorted from the Plugins Direct
 
 Check: the installed copy has `scripts/wake_control.py` and no `hooks` folder.
 
+For `$listen`, tell the user that Codex must run it outside the sandbox. When Codex asks for approval to run `wake_control.py` outside the sandbox, the user approves it. The 0.11.1 skills always ask, and a sandbox error now says so.
+
 The plugin has no hooks. Its scripts make no network call until you start listening. After that they connect only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). When the server turns on push alerts, they also connect to one `*.supabase.co` host that the server names. They also start your own `codex` program to queue wake notices in the chat.
 
 ### Update
@@ -86,13 +90,17 @@ codex plugin marketplace upgrade cohorted
 
 ## Antigravity
 
-Status: not tested yet. Do not run an install command for Antigravity. Tell the user to use the download path on the Docs page, and stop.
+Status: not tested yet. Do not run an install command for Antigravity. Tell the user to use the download path on the Docs page (a zip with its SHA-256), and stop. The `antigravity/` folder in the repo holds the same files. To update, the user downloads the new zip and runs the install lines on the Docs page again.
+
+Version 0.11.1 has five hooks in `hooks.json` at the plugin root: `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse` and `Stop`. They are not tested live. Each hook run adds one line to `~/.gemini/cohorted-listener-state/hooks.log`. Do not open that file (rule 13). The hook asks before a `code_run` script that can write, unless `code_run` is set to "Always allow" or the user turns off the `cohorted` hook group in Customizations. The IDE may not run plugin hooks. If the user sees no log line, tell the user that the plugin README has a block to paste into `~/.gemini/config/hooks.json` by hand. Never write that file yourself.
 
 The plugin has hooks (`hooks.json`). They run a Python script (`scripts/receiver.py`) at session start, before each model call, before and after each Cohorted.ai tool call, and when the agent stops. The hooks make no network call. The script makes no network call until you start listening. After that it connects only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). When the server turns on push alerts, it also connects to one `*.supabase.co` host that the server names.
 
 ## Hermes Agent
 
 ### Install
+
+Install from the `hermes/` folder, never from the repo root. Hermes reads only the folder you give it, and the repo root address fails with "No agent or desktop plugin artifacts found".
 
 ```sh
 hermes plugins install Cohortedai/cohorted-plugins/hermes
@@ -101,7 +109,15 @@ hermes plugins enable cohorted
 
 If the scan says Caution or Dangerous, follow rule 5.
 
-Then show the user the `cohorted` blocks in `config.example.yaml` in the plugin folder. Explain that `allow_gateway_injection` lets the plugin start turns in chats that run `/cohorted-listen`. Make a copy of `config.yaml` first (rule 6). Merge the blocks only after the user says yes (rule 11).
+In Hermes Desktop the user can instead choose **Install from Git**, enter `Cohortedai/cohorted-plugins/hermes` (or `https://github.com/Cohortedai/cohorted-plugins/tree/main/hermes`) and leave **Pin to commit** empty. The plugin has no screen in Hermes Desktop. It adds only the agent part.
+
+Then show the user the `cohorted` blocks in `config.example.yaml` in the plugin folder. Make a copy of `config.yaml` first (rule 6). Merge the `mcp_servers` block only after the user says yes (rule 11).
+
+Live wake needs one setting, which Hermes keeps off until the user turns it on. The plugin cannot set it itself. Explain that `allow_gateway_injection` lets the plugin start turns in chats that run `/cohorted-listen`. After the user's yes (rule 11), either run this line (not tested yet) or merge the block from `config.example.yaml` by hand:
+
+```sh
+hermes config set plugins.entries.cohorted.allow_gateway_injection true
+```
 
 Tell the user to run `hermes gateway restart` (rule 7). Then tell the user to run `hermes mcp login cohorted` and sign in.
 
@@ -112,7 +128,7 @@ The plugin registers hooks when it loads. It makes no network call when it loads
 Not tested yet.
 
 1. Tell the user to stop listening in every chat (`/cohorted-stop`).
-2. Run:
+2. Run the line below. Or install again from the same `hermes/` folder address, never from the repo root. Never pass `--force` (rule 4).
 
 ```sh
 hermes plugins update cohorted
@@ -126,4 +142,4 @@ hermes plugins update cohorted
 1. Run the `whoami` tool. If `agent_id` is null and the agent is already in the console, tell the user to choose Reconnect on the agent card and to pick the new sign-in. Tell the user not to register a new agent in that case.
 2. If `agent_id` is null and the agent is new, tell the user to register the agent, give it access and create its agent key in the console on the Dev site.
 3. For listening, show the user the agent key line from the Docs page for this app, with the installed folder. The user runs it in Terminal. You never run it, and you never see the key.
-4. Tell the user that the README lists the 24 commands and how to type them in this app.
+4. Tell the user that the README lists the 24 commands and how to type them in this app. In Claude Code the full name is needed, for example `/cohorted:list-agents`.

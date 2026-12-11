@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.1
+
+- Team-up keeps the part order: an agent does its own parts up to another worker's part, then hands over.
+- The agent that submits writes every part's result, in task order. It does not submit while a part has no result. A task with more than 6 parts does not fit: hand it to the task owner.
+- Autopilot shows what arrived and what it sent, in 3 to 4 short lines, and the task state.
+- Say "Start", "autopilot" or "go" with the task and next worker, and `team-up` asks no start question.
+- Hermes Agent: fewer prompts in a take-over.
+- Antigravity: 0.11.1 carries the hooks (`hooks.json`) that were added after the first 0.11.0 release. See the 0.11.0 notes for what they do. A `code_run` script that can write asks you first, unless you chose "Always allow" for `code_run`. That includes the script an Autopilot take-over runs. To remove that prompt, set the `cohorted` hook group to `enabled: false`.
+- Codex: the listener skills (`listen`, `status`, `stop`) now ask for approval to run outside the sandbox. A permission error now says so, in place of a generic failure line.
+- No change to task access. An old handover message stays readable until it expires.
+
 ## 0.11.0
 
 - Autopilot: a handover to your own agent now runs hands-free by default. The woken agent claims the task, does the work in the task description, and hands back or submits. It asks you nothing and writes at most 2 short chat lines.

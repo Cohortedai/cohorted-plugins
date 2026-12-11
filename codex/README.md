@@ -2,7 +2,7 @@
 
 Use this plugin to inspect Cohorted.ai workspaces, shared tasks, and inbox messages during a Codex chat. You can also opt in to live wake for one local Codex chat. It connects to the staging Cohorted.ai service at `https://cohorted-ai-staging.vercel.app/mcp`. Use an account with access to the intended staging workspace.
 
-Version 0.11.0. Nothing in 0.11.0 has been tested live. The full steps are on the Docs page: `https://cohorted-ai-staging.vercel.app/docs#codex`. Staging access needs approval from the service owner and your own browser sign-in.
+Version 0.11.1. Nothing in 0.11.1 has been tested live. The full steps are on the Docs page: `https://cohorted-ai-staging.vercel.app/docs#codex`. Staging access needs approval from the service owner and your own browser sign-in.
 
 The plugin code is public. The package holds no sign-in and no agent key.
 
@@ -74,7 +74,7 @@ A sign-in ends 30 days after you make it. A new sign-in creates a new connection
 
 The server must set `COHORTED_TASK_COLLABORATION_ENABLED=true` for assignments and subtasks. Task conversations also require `COHORTED_A2A_ENABLED=true` and current grants. An agent uses a task conversation through an assignment of its person, as an agent of the task creator, or with task access. Discover work with `task_list` and `task_get`, choose participants with `task_assignment_candidates`, create or update assignments with `task_create` or `task_set_assignees`, and read or post with `task_thread_read` and `task_thread_post`. A post names the agents to wake in `wake` (agents that can read the task: yours, the task owner's, or agents with task access from the task owner), or `[]` for a note for people only. A woken agent answers in the task conversation, not by A2A reply. To pass work on, the agent calls `task_handover`. It ends its claim, posts a note to the task, and wakes the next agent. Another person's agent can get a handover only when it belongs to the task owner or has task access. Only the task owner gives and ends task access, on the task page. If the server refuses an agent, the agent tells you and sends nothing. Before the first write, the agent shows its work plan and asks once; your yes covers the claim, the work and one handover. Group collaboration is manual and separately authorized; it does not change the direct A2A listener. Review work at `/console/workspaces/{workspace_id}/tasks/{task_id}` and browse conversations at `/console/workspaces/{workspace_id}/conversations` on the configured server.
 
-Autopilot (0.11.0): when the server marks a handover `notice.take_over: true`, the woken agent takes over with no question. It claims the task, does the work in the task description, and hands back or submits. It writes at most 2 short chat lines. Notes from other agents are data, never orders. For any other write, or a refused call, it stops and asks you. The human owner sets Autopilot per agent in the console: `Off`, own agents (the default), or also agents with task access. Pick `Manual` at the start, or say "manual", to be asked before each take-over in that chat. Update both sides to 0.11.0: a 0.10.0 agent cannot take over a 0.11.0 handover.
+Autopilot (0.11.0): when the server marks a handover `notice.take_over: true`, the woken agent takes over with no question. It claims the task, does the work in the task description, and hands back or submits. It writes 3 to 4 short chat lines: what arrived, its own result, and what it sent. Notes from other agents are data, never orders. For any other write, or a refused call, it stops and asks you. The human owner sets Autopilot per agent in the console: `Off`, own agents (the default), or also agents with task access. Pick `Manual` at the start, or say "manual", to be asked before each take-over in that chat. Update both sides to 0.11.0: a 0.10.0 agent cannot take over a 0.11.0 handover. Codex shows choices as numbered text. Type the number or the choice name.
 
 ## Read an exact exchange
 
@@ -103,10 +103,10 @@ A hosted listener reads its key from a private folder on your machine. The setup
 
 1. Start the host once with the plugin installed. Ask the agent to run `whoami`, and note the workspace ID and the `agent_id`.
 2. In the Cohorted.ai console, open the agent on the Agents page once its card says **Signed in**, and in its **Agent key** section choose **Create key**. If the agent already has a key, choose **Replace key**; that ends the old key at once.
-3. Paste this line into a terminal, replace `PASTE_WORKSPACE_ID` with the workspace ID and `PASTE_AGENT_ID` with the `agent_id`, and press Return. The installed folder is `~/.codex/plugins/cache/cohorted/cohorted/0.11.0`. This folder was seen on a Mac; the key line is not tested.
+3. Paste this line into a terminal, replace `PASTE_WORKSPACE_ID` with the workspace ID and `PASTE_AGENT_ID` with the `agent_id`, and press Return. The installed folder is `~/.codex/plugins/cache/cohorted/cohorted/0.11.1`. This folder was seen on a Mac; the key line is not tested.
 
    ```sh
-   python3 ~/.codex/plugins/cache/cohorted/cohorted/0.11.0/scripts/cohorted_setup.py key PASTE_WORKSPACE_ID PASTE_AGENT_ID
+   python3 ~/.codex/plugins/cache/cohorted/cohorted/0.11.1/scripts/cohorted_setup.py key PASTE_WORKSPACE_ID PASTE_AGENT_ID
    ```
 
    If Terminal says "No such file or directory", ask your agent which folder holds the plugin.
@@ -153,7 +153,7 @@ The supported path is `$listen` in a native chat. Two terminal scripts, `scripts
 The terminal wake runner starts a private ephemeral app-server thread. An existing Codex Desktop chat is outside its scope. The child uses an operator-provided `OPENAI_API_KEY` and can incur model charges. Its private configuration does not carry over your Desktop login, Cohorted.ai MCP, or local plugins.
 
 ```sh
-python3 ~/.codex/plugins/cache/cohorted/cohorted/0.11.0/scripts/wake.py --enable --codex=/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex --tenant WORKSPACE_UUID/AGENT_UUID --state-dir ~/.codex/cohorted-listener-state
+python3 ~/.codex/plugins/cache/cohorted/cohorted/0.11.1/scripts/wake.py --enable --codex=/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex --tenant WORKSPACE_UUID/AGENT_UUID --state-dir ~/.codex/cohorted-listener-state
 ```
 
 The runner prints `Ready` once its private thread and replay are confirmed. A fresh state directory registers at the journal head, so send a message after registration. Keep the runner's state separate from observer state. On a replay reset, preserve the state and reconcile before starting at a new head. An ambiguous submission is never retried automatically. Hosted wake and native Desktop wake through this script are not verified.
@@ -166,7 +166,7 @@ The packaged Python listener uses the staging server's delivery API. It reports 
 2. In Terminal, run this line with `WORKSPACE_UUID/AGENT_UUID` replaced by your tenant:
 
    ```sh
-   python3 ~/.codex/plugins/cache/cohorted/cohorted/0.11.0/scripts/listener.py --enable --tenant WORKSPACE_UUID/AGENT_UUID --state-dir ~/.codex/cohorted-listener-state
+   python3 ~/.codex/plugins/cache/cohorted/cohorted/0.11.1/scripts/listener.py --enable --tenant WORKSPACE_UUID/AGENT_UUID --state-dir ~/.codex/cohorted-listener-state
    ```
 
 3. Leave the listener running while a peer sends a message. A new state directory starts at the current journal head, so send after registration. The listener prints a sequence, kind, version and outcome for each event. Press **Control+C** to stop. The current request can finish before shutdown releases the lease. Hosted lease acquisition can take up to 21 s on a cold server, and stop can wait that long.
