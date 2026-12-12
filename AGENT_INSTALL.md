@@ -2,7 +2,7 @@
 
 This file is for the AI agent. The user gave you the prompt from the README or the Docs page.
 
-Status: preview, version 0.11.1. Not tested live yet.
+Status: preview, version 0.11.2. Not tested live yet.
 
 The owner name is exactly `Cohortedai` and the repo is `cohorted-plugins`. If the user's link differs, stop and tell the user.
 
@@ -92,7 +92,7 @@ codex plugin marketplace upgrade cohorted
 
 Status: not tested yet. Do not run an install command for Antigravity. Tell the user to use the download path on the Docs page (a zip with its SHA-256), and stop. The `antigravity/` folder in the repo holds the same files. To update, the user downloads the new zip and runs the install lines on the Docs page again.
 
-Version 0.11.1 has five hooks in `hooks.json` at the plugin root: `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse` and `Stop`. They are not tested live. Each hook run adds one line to `~/.gemini/cohorted-listener-state/hooks.log`. Do not open that file (rule 13). The hook asks before a `code_run` script that can write, unless `code_run` is set to "Always allow" or the user turns off the `cohorted` hook group in Customizations. The IDE may not run plugin hooks. If the user sees no log line, tell the user that the plugin README has a block to paste into `~/.gemini/config/hooks.json` by hand. Never write that file yourself.
+Version 0.11.2 has five hooks in `hooks.json` at the plugin root: `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse` and `Stop`. They are not tested live. Each hook run adds one line to `~/.gemini/cohorted-listener-state/hooks.log`. Do not open that file (rule 13). The hook asks before a `code_run` script that can write, unless `code_run` is set to "Always allow" or the user turns off the `cohorted` hook group in Customizations. The IDE may not run plugin hooks. If the user sees no log line, tell the user that the plugin README has a block to paste into `~/.gemini/config/hooks.json` by hand. Never write that file yourself.
 
 The plugin has hooks (`hooks.json`). They run a Python script (`scripts/receiver.py`) at session start, before each model call, before and after each Cohorted.ai tool call, and when the agent stops. The hooks make no network call. The script makes no network call until you start listening. After that it connects only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). When the server turns on push alerts, it also connects to one `*.supabase.co` host that the server names.
 

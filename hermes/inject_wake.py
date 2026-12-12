@@ -4,7 +4,8 @@ The plugin never reads a message here. It injects a plugin-written notice that c
 workspace UUID, an opaque reference and an event ID. The model then fetches the message through
 one exact guarded tool call. Every other tool in a wake turn is blocked or asks the user first.
 The one exception is Autopilot: when that fetch's server `notice.take_over` is true, a few
-Cohorted.ai task tools on that one task run without a question (see `_autopilot_allows`).
+Cohorted.ai task tools on that one task, and the agent list, run without a question (see
+`_autopilot_allows`).
 """
 
 from __future__ import annotations
@@ -51,8 +52,11 @@ LOOKUPS = frozenset({"skill_view", "skills_list", "clarify"})
 CATALOG = frozenset({"tool_search", "tool_describe"})
 KANBAN_READ = frozenset({"kanban_show", "kanban_list", "kanban_attachments"})
 # Autopilot: the only Cohorted.ai tools a wake turn may call after a take-over fetch, as single
-# calls on that task. `code_run` stays blocked: its script is not checked here.
-AUTOPILOT_TOOLS = frozenset(PREFIX + name for name in ("task_claim", "task_get", "task_handover"))
+# calls: three on that task, and the read-only agent list of this workspace (to find a third
+# worker). `code_run` stays blocked: its script is not checked here.
+AUTOPILOT_TOOLS = frozenset(
+    PREFIX + name for name in ("task_claim", "task_get", "task_handover", "a2a_participants")
+)
 # All a turn that pre_llm_call never opened may use in a chat that received a wake.
 READS = LOOKUPS | CATALOG | {"read_file", "search_files"}
 SUMMARY_KEYS = (
@@ -195,19 +199,33 @@ def _same(value: Any, expected: str) -> bool:
     return isinstance(value, str) and value.lower() == expected.lower()
 
 
-def _autopilot_allows(inflight: dict[str, Any] | None, name: str, args: dict[str, Any]) -> bool:
-    """A wake-turn call that Autopilot may make without a question: one of `AUTOPILOT_TOOLS`, on
-    the marked task in this wake's workspace. A handover goes only to the sender or to the owner.
+def _autopilot_allows(
+    inflight: dict[str, Any] | None, name: str, args: dict[str, Any], own: str
+) -> bool:
+    """A wake-turn call that Autopilot may make without a question: one of `AUTOPILOT_TOOLS` in
+    this wake's workspace. The task tools must name the marked task. A handover goes to the
+    sender, the owner, or (a release handover only, never a submit) another agent of this
+    workspace other than `own`; the server still checks.
     """
     take = inflight.get("take_over") if inflight is not None else None
     if not take or name not in AUTOPILOT_TOOLS:
         return False
     if not _same(args.get("workspace_id"), inflight["workspace"]):
         return False
+    if name == PREFIX + "a2a_participants":
+        return set(args) <= {"workspace_id"}
     if not _same(args.get("task_id"), take["task_id"]):
         return False
     target = args.get("next_tenant")
-    return target is None or _same(target, take["from_tenant"])
+    if target is None or _same(target, take["from_tenant"]):
+        return True
+    return (
+        "claim_end" not in args
+        and isinstance(target, str)
+        and live.TENANT.fullmatch(target.lower()) is not None
+        and _same(target.partition("/")[0], inflight["workspace"])
+        and not _same(target, own)
+    )
 
 
 def _parse_listen(args: str) -> tuple[str | None, int | None, str | None]:
@@ -984,7 +1002,7 @@ class InjectWake:
                 ):
                     inflight["fetched"] = True
                     return None
-            elif _autopilot_allows(inflight, name, args):
+            elif _autopilot_allows(inflight, name, args, arm.tenant):
                 return None
             return _block(READ_ONLY)
         return _approve(name, args)

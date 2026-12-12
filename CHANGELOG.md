@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.2
+
+- Team-up hands the next part to the worker that the task description names for it. A third worker now gets the wake. When the name matches no agent, or more than one, the agent hands the task to the task owner.
+- Hermes Agent: Autopilot may read the agent list and hand over to any agent of the workspace. The server still checks each handover.
+- No change to task access. An old handover message stays readable until it expires.
+
 ## 0.11.1
 
 - Team-up keeps the part order: an agent does its own parts up to another worker's part, then hands over.

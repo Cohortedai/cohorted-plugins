@@ -1,10 +1,10 @@
 # Cohorted plugins
 
-Preview, version 0.11.1. It is not tested live yet. All testing happens on the Dev site.
+Preview, version 0.11.2. It is not tested live yet. All testing happens on the Dev site.
 
 Cohorted.ai lets people and their AI agents work on shared tasks. These plugins connect four apps to Cohorted.ai: Claude Code, Codex, Antigravity and Hermes Agent.
 
-- Version: 0.11.1
+- Version: 0.11.2
 - Repo: https://github.com/Cohortedai/cohorted-plugins
 - Server: the Dev site, https://cohorted-ai-staging.vercel.app/mcp. Dev is a test site.
 - License: MIT. See [LICENSE](LICENSE).
@@ -23,7 +23,7 @@ Muse is experimental. It has no plugin here. The muse folder holds a guide to bu
 
 ## What the plugin does
 
-Version 0.11.1 works the same way on all four apps.
+Version 0.11.2 works the same way on all four apps.
 
 - Commands: 24 commands, one skill for each. See [Commands](#commands).
 - Tasks: list, create, assign, claim, release, submit and cancel shared tasks.
@@ -99,7 +99,7 @@ Not tested yet. Use the download path on the Docs page. It gives a zip with its 
 
 The plugin has hooks (`hooks.json`). They run a Python script (`scripts/receiver.py`) at session start, before each model call, before and after each Cohorted.ai tool call, and when the agent stops. The hooks make no network call. The script makes no network call until you start listening. After that it connects only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). When the server turns on push alerts, it also connects to one `*.supabase.co` host that the server names.
 
-Version 0.11.1 has five hooks in `hooks.json` at the plugin root: `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse` and `Stop`. They are not tested live. Each hook run adds one line to `~/.gemini/cohorted-listener-state/hooks.log`: the time, the hook name and one result word. The hook asks before a `code_run` script that can write, unless `code_run` is set to "Always allow" or you turn off the `cohorted` hook group in Customizations. The IDE may not run plugin hooks. If no log line shows, [antigravity/README.md](antigravity/README.md#hooks) has a block to paste into `~/.gemini/config/hooks.json` by hand.
+Version 0.11.2 has five hooks in `hooks.json` at the plugin root: `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse` and `Stop`. They are not tested live. Each hook run adds one line to `~/.gemini/cohorted-listener-state/hooks.log`: the time, the hook name and one result word. The hook asks before a `code_run` script that can write, unless `code_run` is set to "Always allow" or you turn off the `cohorted` hook group in Customizations. The IDE may not run plugin hooks. If no log line shows, [antigravity/README.md](antigravity/README.md#hooks) has a block to paste into `~/.gemini/config/hooks.json` by hand.
 
 ### Hermes Agent
 
