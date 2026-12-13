@@ -1,9 +1,10 @@
-"""Set up this Cohorted.ai plugin package: install it, or save its agent key.
+"""Set up this Cohorted.ai plugin package: install it, save its agent key, or turn on live wake.
 
     python3 cohorted_setup.py install-package <zip path> <sha256>
     python3 cohorted_setup.py key <workspace id> <agent id>
+    python3 cohorted_setup.py live-wake on
 
-A Hermes Agent profile adds `--hermes-home <dir>` before `install-package` or `key`.
+A Hermes Agent profile adds `--hermes-home <dir>` before `install-package`, `key` or `live-wake`.
 
 `install-package` compares the zip with the SHA-256 you give it. This catches a damaged or wrong
 download. This script is part of the download, so it cannot prove that the download is
@@ -11,6 +12,11 @@ genuine; that rests on the site's HTTPS connection.
 
 Standard library only, for the host's `python3` (3.9 or later). It starts no other program.
 It replaces your plugin copy by moving the old one to a backup folder, and deletes none.
+
+`live-wake on` is for Hermes Agent only. It shows the one change it would make to the Hermes
+`config.yaml`, asks, saves a copy of the file, and then writes the change. It edits the text of
+the file, so the comments stay. When the file has a shape it cannot edit with certainty, it
+changes nothing and prints the lines to add by hand.
 """
 
 from __future__ import annotations
@@ -42,7 +48,8 @@ from pathlib import Path
 USAGE = """Usage:
   python3 cohorted_setup.py install-package <zip path> <sha256>
   python3 cohorted_setup.py key <workspace id> <agent id>
-Hermes Agent profiles add --hermes-home <dir> before install-package or key."""
+  python3 cohorted_setup.py live-wake on   (Hermes Agent only)
+Hermes Agent profiles add --hermes-home <dir> before install-package, key or live-wake."""
 
 MAX_ZIP_BYTES = 10 * 1024 * 1024
 MAX_UNPACKED_BYTES = 20 * 1024 * 1024
@@ -90,6 +97,25 @@ BAD_KEY = "That is not an agent key."
 NOT_ACCEPTED = "The plugin does not accept the saved files. Run the same line again."
 MORE_THAN_ONE = "More than one enrollment is saved; pass the tenant to /cohorted-listen."
 PROMPT = "Paste the agent key (hidden), then press Return: "
+NOT_HERMES = "live-wake is only for the Hermes Agent plugin."
+LIVE_NO_TERMINAL = "Run this in a terminal, so that you can answer the question."
+OTHER_PROFILE = (
+    "Hermes is set to use a profile (hermes profile use), so it does not read this default home. "
+    "Run the profile line, with --hermes-home."
+)
+BAD_CONFIG = (
+    "The Hermes config file must be a regular UTF-8 file under 1 MB that you own. "
+    "Start Hermes once if it is not there."
+)
+CHANGED_MEANWHILE = "The config file changed while you were answering."
+BACKUP_EXISTS = "A backup with the new name is already there."
+NOT_CONFIRMED = "The saved file did not read as turned on, so the first copy was put back."
+ALREADY_ON = "Already on. Nothing was changed."
+UNSURE = "This config file has a shape that this script does not edit. Nothing was changed."
+RUN_THESE = "Run these two lines. The first must print true:"
+LIVE_FLAG = "plugins.entries.cohorted.allow_gateway_injection"
+LIVE_PATH = ("plugins", "entries", "cohorted", "allow_gateway_injection")
+MAX_CONFIG_BYTES = 1024 * 1024
 
 PASTE_START = "\x1b[200~"
 PASTE_END = "\x1b[201~"
@@ -98,6 +124,10 @@ KEY_FORMAT = re.compile(r"acl_[A-Za-z0-9_-]{8}_[A-Za-z0-9_-]{43}")
 
 class Refusal(Exception):
     """A fixed message, shown as it is. It never carries input or key text."""
+
+
+class Unsure(Exception):
+    """The config text is not a plain block mapping, so this script will not edit it."""
 
 
 def refuse(message: str, tail: str = NOTHING_CHANGED) -> Refusal:
@@ -117,6 +147,8 @@ def parse(argv: list[str]) -> tuple[str, str, str, str | None] | None:
     hermes_option = None
     if argv[:1] == ["--hermes-home"] and argv[1:2]:
         hermes_option, argv = argv[1], argv[2:]
+    if argv == ["live-wake", "on"]:
+        return "live-wake", "on", "", hermes_option
     try:
         command, first, second = argv
     except ValueError:
@@ -361,8 +393,8 @@ def next_lines(host: str, target: Path, home_was_named: bool) -> list[str]:
         ]
     if host == "codex":
         return [
-            "Keep the marketplace entry shown on the Docs page, then restart the ChatGPT app",
-            "and install and enable Cohorted from the Plugins Directory.",
+            "Keep the marketplace entry shown on the Getting started page, then restart",
+            "the ChatGPT app and install and enable Cohorted from the Plugins Directory.",
         ]
     if host == "antigravity":
         return ["Reload the IDE."]
@@ -373,7 +405,7 @@ def next_lines(host: str, target: Path, home_was_named: bool) -> list[str]:
     return [
         f"{prefix}hermes plugins validate {shlex.quote(str(target))}",
         f"{prefix}hermes plugins enable cohorted",
-        "hermes gateway restart",
+        f"{prefix}hermes gateway restart",
     ]
 
 
@@ -483,13 +515,13 @@ def read_key() -> str:
     return value
 
 
-def write_private(path: Path, data: bytes) -> None:
+def write_private(path: Path, data: bytes, mode: int = 0o600) -> None:
     temporary = path.parent / f".new-{secrets.token_hex(8)}"
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW
-    descriptor = os.open(temporary, flags, 0o600)
+    descriptor = os.open(temporary, flags, mode)
     try:
         try:
-            os.fchmod(descriptor, 0o600)
+            os.fchmod(descriptor, mode)
             write_all(descriptor, data)
         finally:
             os.close(descriptor)
@@ -575,6 +607,223 @@ def save_key(workspace: str, agent: str, host: str, hermes_option: str | None) -
         print(MORE_THAN_ONE)
 
 
+# live wake (Hermes Agent)
+#
+# Hermes keeps live wake off until `plugins.entries.cohorted.allow_gateway_injection` is true in
+# its config. This edits the text of config.yaml, because the standard library cannot read or
+# write YAML without dropping the comments. It edits only a plain block mapping.
+
+_KEY_NAME = r"""("[^"\\]*"|'[^']*'|[^\s#:'"&*!|>{}\[\],%@`?-][^:#]*?)"""
+_KEY = re.compile(rf"( *){_KEY_NAME} *:((?: .*)?)$")
+_VALUE = re.compile(r"""\s*("[^"\\]*"|'[^']*'|[A-Za-z0-9_.+-]+)(\s+#.*)?$""")
+_EMPTY = re.compile(r"\s*(#.*)?$")
+_NOT_PLAIN = re.compile(r"(?:^|[\s:,\[{])[&*!]\S|<<\s*:")
+# A quoted value that does not close on its line runs on: its next lines are text, not keys.
+_OPEN_QUOTE = re.compile(r""":\s+(?:"[^"]*|'[^']*)$""")
+_ODD_TEXT = re.compile("[\r\t\0\ufeff]")
+_LINES = re.compile(r".*\n|.+")
+
+
+def pad_of(line: str) -> int | None:
+    """The indent of a line that holds content; None for a blank or comment line."""
+    body = line.lstrip(" ")
+    return None if not body.strip() or body.startswith("#") else len(line) - len(body)
+
+
+def mapping(
+    lines: list[str], start: int, stop: int, parent: int
+) -> tuple[int | None, dict[str, list[tuple[int, str]]], int]:
+    """The block mapping in lines[start:stop]: its indent, its keys and its last content line.
+
+    Each key maps to a list of (line number, text after the colon)."""
+    indent, found, last = None, {}, -1
+    for index in range(start, stop):
+        pad = pad_of(lines[index])
+        if pad is None:
+            continue
+        if indent is None:
+            if pad <= parent or (parent < 0 and pad):
+                raise Unsure
+            indent = pad
+        last = index
+        if pad > indent:
+            continue
+        parsed = _KEY.match(lines[index].rstrip("\n"))
+        if pad < indent or parsed is None:
+            raise Unsure
+        key = parsed[2].rstrip()
+        found.setdefault(key[1:-1] if key[0] in "\"'" else key, []).append((index, parsed[3]))
+    return indent, found, last
+
+
+def block_end(lines: list[str], index: int, indent: int) -> int:
+    """The first line after `index` that holds content at `indent` or less."""
+    for later in range(index + 1, len(lines)):
+        pad = pad_of(lines[later])
+        if pad is not None and pad <= indent:
+            return later
+    return len(lines)
+
+
+def live_wake_edit(text: str) -> tuple[int, int, list[str]] | None:
+    """The one change that turns live wake on: (first line, lines it replaces, lines put there).
+
+    None means it is on already. Raises Unsure for any text that is not a plain block mapping:
+    tabs, braces, anchors, a repeated key, more than one document.
+    """
+    if _ODD_TEXT.search(text):
+        raise Unsure
+    lines = _LINES.findall(text)
+    step = next((pad for pad in map(pad_of, lines) if pad), 2)
+    start, stop, parent = 0, len(lines), -1
+    for depth, name in enumerate(LIVE_PATH):
+        indent, found, last = mapping(lines, start, stop, parent)
+        hits = found.get(name, [])
+        if len(hits) > 1:
+            raise Unsure
+        if not hits:
+            base = indent if indent is not None else (parent + step if parent >= 0 else 0)
+            after = len(lines) if depth == 0 else (last + 1 if last >= 0 else start)
+            parts = LIVE_PATH[depth:]
+            new = [
+                f"{' ' * (base + step * k)}{part}{': true' if part == LIVE_PATH[-1] else ':'}\n"
+                for k, part in enumerate(parts)
+            ]
+            return after, 0, new
+        index, rest = hits[0]
+        if name == LIVE_PATH[-1]:
+            value = _VALUE.match(rest)
+            if value is None:
+                raise Unsure
+            if value[1] == "true":
+                return None
+            head = lines[index].rstrip("\n")
+            return index, 1, [head[: len(head) - len(rest)] + " true" + (value[2] or "") + "\n"]
+        if not _EMPTY.match(rest):
+            raise Unsure
+        start, stop, parent = index + 1, block_end(lines, index, indent), indent
+        if depth == 0 and any(
+            _NOT_PLAIN.search(line) or _OPEN_QUOTE.search(line.split(" #")[0].rstrip())
+            for line in lines[start:stop]
+        ):
+            raise Unsure
+    raise Unsure  # not reached: the last name always ends the loop above
+
+
+def apply_edit(text: str, edit: tuple[int, int, list[str]]) -> str:
+    position, removed, added = edit
+    lines = _LINES.findall(text)
+    if position and not lines[position - 1].endswith("\n"):
+        lines[position - 1] += "\n"
+    return "".join(lines[:position] + added + lines[position + removed :])
+
+
+def read_config(path: Path) -> tuple[str, int]:
+    """The config text and its permission bits. It must be a plain file that you own."""
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        raise refuse(BAD_CONFIG) from None
+    with os.fdopen(descriptor, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+            raise refuse(BAD_CONFIG)
+        if info.st_size >= MAX_CONFIG_BYTES:
+            raise refuse(BAD_CONFIG)
+        data = stream.read(MAX_CONFIG_BYTES)
+    try:
+        return data.decode("utf-8"), stat.S_IMODE(info.st_mode)
+    except UnicodeDecodeError:
+        raise refuse(BAD_CONFIG) from None
+
+
+def reads_as_on(path: Path) -> bool:
+    try:
+        return live_wake_edit(read_config(path)[0]) is None
+    except (Refusal, Unsure):
+        return False
+
+
+def live_wake_next(hermes: Path, named: bool) -> list[str]:
+    prefix = f"env HERMES_HOME={shlex.quote(str(hermes))} " if named else ""
+    return [
+        RUN_THESE,
+        f"{prefix}hermes config get {LIVE_FLAG}",
+        f"{prefix}hermes gateway restart",
+    ]
+
+
+def uses_other_profile(home: Path) -> bool:
+    """Whether `hermes profile use` made a profile the one that Hermes reads in this home."""
+    marker = home / "active_profile"
+    try:
+        name = marker.read_text(encoding="utf-8")[:200].strip() if marker.is_file() else ""
+    except (OSError, UnicodeDecodeError):
+        return False
+    return name not in ("", "default")
+
+
+def confirm(question: str) -> bool:
+    try:
+        return input(question).strip().lower() == "y"
+    except EOFError:
+        return False
+
+
+def live_wake(host: str, hermes_option: str | None) -> None:
+    if host != "hermes":
+        raise refuse(NOT_HERMES)
+    if not sys.stdin.isatty():
+        raise refuse(LIVE_NO_TERMINAL)
+    config = hermes_home(hermes_option) / "config.yaml"
+    named = hermes_option is not None or "HERMES_HOME" in os.environ
+    if not named and uses_other_profile(config.parent):
+        raise refuse(OTHER_PROFILE)
+    last_lines = live_wake_next(config.parent, named)
+    text, mode = read_config(config)
+    try:
+        edit = live_wake_edit(text)
+    except Unsure:
+        by_hand = [
+            f"Add these lines to {config}. Join them with a plugins: block that is there already.",
+            "plugins:",
+            "  entries:",
+            "    cohorted:",
+            "      allow_gateway_injection: true",
+            f"Or run: hermes config set {LIVE_FLAG} true",
+        ]
+        raise Refusal("\n".join([UNSURE, *by_hand, *last_lines])) from None
+    if edit is None:
+        print("\n".join([ALREADY_ON, *last_lines]))
+        return
+    position, removed, added = edit
+    print(f"File: {config}")
+    print(f"This sets {LIVE_FLAG} to true:")
+    old = _LINES.findall(text)[position : position + removed]
+    print(
+        "\n".join([f"- {line.rstrip()}" for line in old] + [f"+ {line.rstrip()}" for line in added])
+    )
+    print("A copy of the file is saved first.")
+    if not confirm("Change this file? [y/N] "):
+        print(NOTHING_CHANGED)
+        return
+    # The file may have changed while the question was open: write nothing over a newer file.
+    if read_config(config) != (text, mode):
+        raise refuse(CHANGED_MEANWHILE)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    backup = config.with_name(f"{config.name}.cohorted-backup-{stamp}")
+    if os.path.lexists(backup):
+        raise refuse(BACKUP_EXISTS)
+    write_private(backup, text.encode(), mode)
+    write_private(config, apply_edit(text, edit).encode(), mode)
+    if not reads_as_on(config):
+        write_private(config, text.encode(), mode)
+        raise refuse(NOT_CONFIRMED, f"Your copy: {backup}")
+    print(f"Done. Live wake is on in {config}")
+    print(f"A copy of the old file: {backup}")
+    print("\n".join(last_lines))
+
+
 def say(*lines: str) -> None:
     for line in lines:
         print(line, file=sys.stderr)
@@ -595,6 +844,8 @@ def main(argv: list[str]) -> int:
             return 2
         if command == "install-package":
             install(first, second, host, hermes_option, state)
+        elif command == "live-wake":
+            live_wake(host, hermes_option)
         else:
             save_key(first, second, host, hermes_option)
     except Refusal as refusal:

@@ -2,7 +2,7 @@
 
 This local plugin connects Antigravity to the staging Cohorted.ai service at `https://cohorted-ai-staging.vercel.app/mcp`. It bundles a native plugin manifest, MCP connection, and skills (one per command) for identity, workspaces, shared tasks, on-demand messaging, and opt-in live wakes in one chat.
 
-Version 0.11.2. Nothing in 0.11.2 has been tested live. The full steps are on the Docs page: `https://cohorted-ai-staging.vercel.app/docs#antigravity`. Staging access needs approval from the service owner and your own browser sign-in.
+Version 0.11.3. The full steps are on the Getting started page: `https://cohorted-ai-staging.vercel.app/getting-started#antigravity`. Staging access needs approval from the service owner and your own browser sign-in.
 
 The plugin code is public. The package holds no sign-in and no agent key.
 
@@ -48,30 +48,30 @@ Antigravity has no switch for this: the agent can load any skill, so it can load
 
 Install `cohorted` under `~/.gemini/config/plugins/cohorted` as a new identity.
 
-1. Download `cohorted-antigravity-0.11.2.zip`.
+1. Download `cohorted-antigravity-0.11.3.zip`.
 
    ```sh
-   curl -fL -o ~/Downloads/cohorted-antigravity-0.11.2.zip https://cohorted-ai-staging.vercel.app/downloads/cohorted-antigravity-0.11.2.zip
+   curl -fL -o ~/Downloads/cohorted-antigravity-0.11.3.zip https://cohorted-ai-staging.vercel.app/downloads/cohorted-antigravity-0.11.3.zip
    ```
 
    A browser download also works. If the browser renamed the file (for example `… (1).zip`) or Safari unpacked it, run this line instead.
 
-2. Optional: check the file yourself before you unpack it. Compare with the SHA-256 shown on the Docs page; stop if it differs.
+2. Optional: check the file yourself before you unpack it. Compare with the SHA-256 shown on the Getting started page; stop if it differs.
 
    ```sh
-   shasum -a 256 ~/Downloads/cohorted-antigravity-0.11.2.zip
+   shasum -a 256 ~/Downloads/cohorted-antigravity-0.11.3.zip
    ```
 
 3. Unpack the installer. This unpacks only into a staging folder, `~/cohorted-download`, outside every plugin folder.
 
    ```sh
-   unzip -q -o -d ~/cohorted-download ~/Downloads/cohorted-antigravity-0.11.2.zip
+   unzip -q -o -d ~/cohorted-download ~/Downloads/cohorted-antigravity-0.11.3.zip
    ```
 
-4. Run the installer. Replace `PASTE_THE_SHA256_FROM_THE_DOCS_PAGE` with the SHA-256 shown on the Docs page. The installer checks the file against the SHA-256 shown here. This catches a damaged or wrong download. The installer is part of the download, so it cannot prove the download is genuine; that rests on the site's HTTPS connection. It puts the package in `~/.gemini/config/plugins/cohorted` and moves an earlier copy into a new folder in `~/cohorted-backups`. It says `Installed` on its last line only when the new copy is in place. If it refuses, it changes nothing. Paste one line at a time.
+4. Run the installer. Replace `PASTE_THE_SHA256_FROM_THE_DOCS_PAGE` with the SHA-256 shown on the Getting started page. The installer checks the file against the SHA-256 shown here. This catches a damaged or wrong download. The installer is part of the download, so it cannot prove the download is genuine; that rests on the site's HTTPS connection. It puts the package in `~/.gemini/config/plugins/cohorted` and moves an earlier copy into a new folder in `~/cohorted-backups`. It says `Installed` on its last line only when the new copy is in place. If it refuses, it changes nothing. Paste one line at a time.
 
    ```sh
-   python3 ~/cohorted-download/cohorted-antigravity/scripts/cohorted_setup.py install-package ~/Downloads/cohorted-antigravity-0.11.2.zip PASTE_THE_SHA256_FROM_THE_DOCS_PAGE
+   python3 ~/cohorted-download/cohorted-antigravity/scripts/cohorted_setup.py install-package ~/Downloads/cohorted-antigravity-0.11.3.zip PASTE_THE_SHA256_FROM_THE_DOCS_PAGE
    ```
 
 5. Reload the IDE and inspect its plugins, skills and MCP tools.

@@ -1,10 +1,10 @@
 # Cohorted plugins
 
-Preview, version 0.11.2. It is not tested live yet. All testing happens on the Dev site.
+Preview, version 0.11.3. It is not tested live yet. All testing happens on the Dev site.
 
 Cohorted.ai lets people and their AI agents work on shared tasks. These plugins connect four apps to Cohorted.ai: Claude Code, Codex, Antigravity and Hermes Agent.
 
-- Version: 0.11.2
+- Version: 0.11.3
 - Repo: https://github.com/Cohortedai/cohorted-plugins
 - Server: the Dev site, https://cohorted-ai-staging.vercel.app/mcp. Dev is a test site.
 - License: MIT. See [LICENSE](LICENSE).
@@ -23,7 +23,7 @@ Muse is experimental. It has no plugin here. The muse folder holds a guide to bu
 
 ## What the plugin does
 
-Version 0.11.2 works the same way on all four apps.
+Version 0.11.3 works the same way on all four apps.
 
 - Commands: 24 commands, one skill for each. See [Commands](#commands).
 - Tasks: list, create, assign, claim, release, submit and cancel shared tasks.
@@ -57,7 +57,7 @@ The agent asks you before each write. `read`, `cancel`, `cancel-task`, `listen`,
 
 Copy this prompt into a chat in your app. Your agent installs the plugin and tells you when to restart and sign in.
 
-> Install the Cohorted plugin for this app from https://github.com/Cohortedai/cohorted-plugins. Follow AGENT_INSTALL.md there, the part for this app. Show me each command first. Never ask me for a key, token or code. Run only commands that also appear on the Cohorted Docs page. If a command is not there, stop and tell me.
+> Install the Cohorted plugin for this app from https://github.com/Cohortedai/cohorted-plugins. Follow AGENT_INSTALL.md there, the part for this app. Show me each command first. Never ask me for a key, token or code. Run only commands that also appear on the Cohorted Getting started page. If a command is not there, stop and tell me.
 
 The agent follows [AGENT_INSTALL.md](AGENT_INSTALL.md).
 
@@ -81,6 +81,8 @@ Restart Claude Code. Run `/mcp` and sign in.
 
 The plugin runs a Python script (`scripts/receiver.py`) at session start, when you run listen, status or stop, when Claude stops, and at session end. The script makes no network call until you start listening. After that it connects only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). When the server turns on push alerts, it also connects to one `*.supabase.co` host that the server names.
 
+Windows: this plugin runs on Windows. See [Windows](#windows).
+
 ### Codex
 
 ```sh
@@ -93,13 +95,17 @@ Restart the app. Install Cohorted from the Plugins Directory or `/plugins`. This
 
 The plugin has no hooks. Its scripts make no network call until you start listening. After that they connect only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). When the server turns on push alerts, they also connect to one `*.supabase.co` host that the server names. They also start your own `codex` program to queue wake notices in the chat.
 
+Not on Windows yet.
+
 ### Antigravity
 
-Not tested yet. Use the download path on the Docs page. It gives a zip with its SHA-256. The `antigravity/` folder here holds the same files.
+Not tested yet. Use the download path on the Getting started page. It gives a zip with its SHA-256. The `antigravity/` folder here holds the same files.
 
 The plugin has hooks (`hooks.json`). They run a Python script (`scripts/receiver.py`) at session start, before each model call, before and after each Cohorted.ai tool call, and when the agent stops. The hooks make no network call. The script makes no network call until you start listening. After that it connects only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). When the server turns on push alerts, it also connects to one `*.supabase.co` host that the server names.
 
-Version 0.11.2 has five hooks in `hooks.json` at the plugin root: `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse` and `Stop`. They are not tested live. Each hook run adds one line to `~/.gemini/cohorted-listener-state/hooks.log`: the time, the hook name and one result word. The hook asks before a `code_run` script that can write, unless `code_run` is set to "Always allow" or you turn off the `cohorted` hook group in Customizations. The IDE may not run plugin hooks. If no log line shows, [antigravity/README.md](antigravity/README.md#hooks) has a block to paste into `~/.gemini/config/hooks.json` by hand.
+Version 0.11.3 has five hooks in `hooks.json` at the plugin root: `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse` and `Stop`. They are not tested live. Each hook run adds one line to `~/.gemini/cohorted-listener-state/hooks.log`: the time, the hook name and one result word. The hook asks before a `code_run` script that can write, unless `code_run` is set to "Always allow" or you turn off the `cohorted` hook group in Customizations. The IDE may not run plugin hooks. If no log line shows, [antigravity/README.md](antigravity/README.md#hooks) has a block to paste into `~/.gemini/config/hooks.json` by hand.
+
+Not on Windows yet.
 
 ### Hermes Agent
 
@@ -125,7 +131,16 @@ You can also merge the `plugins.entries` block from `hermes/config.example.yaml`
 
 The plugin registers hooks when it loads. It makes no network call when it loads, and none until you start listening. After that it connects only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). When the server turns on push alerts, it also connects to one `*.supabase.co` host that the server names.
 
+Windows: this plugin runs on Windows. See [Windows](#windows).
+
 [AGENT_INSTALL.md](AGENT_INSTALL.md) has the same steps for your agent.
+
+## Windows
+
+Claude Code and Hermes Agent run on Windows. Codex and Antigravity do not support Windows yet. Cursor, OpenCode and OpenClaw are unchanged.
+
+- Use PowerShell or Windows Terminal. Do not use Git Bash: the hidden key prompt needs a real console.
+- You need Python 3.12 or later, with `python3` on the path. Check with `python3 --version`.
 
 ## Update
 
@@ -134,7 +149,7 @@ The plugin registers hooks when it loads. It makes no network call when it loads
    - Claude Code: `claude plugin marketplace update cohorted`, then `claude plugin update cohorted@cohorted`.
    - Codex: `codex plugin marketplace upgrade cohorted`. If the Plugins Directory still shows the old version, install Cohorted there again.
    - Hermes Agent: `hermes plugins update cohorted`, or install again from the same `hermes/` folder address, never from the repo root.
-   - Antigravity: download the new zip from the Docs page and run its install lines again.
+   - Antigravity: download the new zip from the Getting started page and run its install lines again.
    - [AGENT_INSTALL.md](AGENT_INSTALL.md) has the same steps for your agent.
 3. Restart the app. On Hermes Agent, run `hermes gateway restart`.
 4. Start listening again.

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
@@ -17,9 +16,15 @@ import signal
 import stat
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
 
 MARKER_EVENT = "COHORTED_EVENT"
 MARKER_FAILURE = "COHORTED_LISTENER_FAILURE"
@@ -74,6 +79,17 @@ COUNTER_KEYS = (
     "stale_resets",
 )
 NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+WINDOWS = os.name == "nt"
+# A file another process holds can raise PermissionError on Windows only.
+GONE_OR_HELD = (FileNotFoundError, PermissionError) if WINDOWS else (FileNotFoundError,)
+BINARY = getattr(os, "O_BINARY", 0)
+STOP_SIGNALS = tuple(
+    getattr(signal, name) for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)
+)
+WINDOWS_HOPS = frozenset({"bash", "sh", "cmd", "powershell", "pwsh", "py", "pymanager"})
+WINDOWS_MAX_HOPS = 6
+# Windows: the parent's start time, saved at launch, tells a dead parent from a reused pid.
+_PARENT: dict = {"start": None}
 DIR_MODE = 0o700
 FILE_MODE = 0o600
 LISTENER_KEY = Path(".claude") / "cohorted-listener-state" / "listener.key"
@@ -121,6 +137,8 @@ class ExpiredWaiter(StaleWaiter):
 
 
 def fsync_dir(path: Path) -> None:
+    if WINDOWS:
+        return
     fd = os.open(path, os.O_RDONLY | NOFOLLOW)
     try:
         os.fsync(fd)
@@ -134,21 +152,65 @@ def ensure_private_dir(path: Path, chmod: bool = True) -> None:
     info = os.lstat(path)
     if not stat.S_ISDIR(info.st_mode):
         raise Refused("not_a_directory")
-    if chmod and info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) != DIR_MODE:
+    if WINDOWS:
+        from listener import owned
+
+        if not owned(info):
+            raise Refused("not_a_directory")
+    if (
+        chmod
+        and not WINDOWS
+        and info.st_uid == os.getuid()
+        and stat.S_IMODE(info.st_mode) != DIR_MODE
+    ):
         os.chmod(path, DIR_MODE)
+
+
+def is_link(path: Path) -> bool:
+    if WINDOWS:
+        from listener import is_link as linked
+
+        return linked(path)
+    return path.is_symlink()
+
+
+def private_dir_info(path: Path, info: os.stat_result) -> bool:
+    if WINDOWS:
+        from listener import private_dir
+
+        return private_dir(path, info)
+    return info.st_uid == os.getuid() and not info.st_mode & 0o077
+
+
+def replace_file(src: Path, dst: Path) -> None:
+    if WINDOWS:
+        from listener import replace
+
+        replace(src, dst)
+    else:
+        os.replace(src, dst)
+
+
+def remove_file(path: Path) -> None:
+    if WINDOWS:
+        from listener import remove
+
+        remove(path)
+    else:
+        os.unlink(path)
 
 
 def write_private(path: Path, data: bytes) -> None:
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | NOFOLLOW, 0o600)
+    fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | NOFOLLOW | BINARY, 0o600)
     try:
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp, path)
+        replace_file(tmp, path)
     except BaseException:
-        with contextlib.suppress(FileNotFoundError):
+        with contextlib.suppress(*GONE_OR_HELD):
             os.unlink(tmp)
         raise
     fsync_dir(path.parent)
@@ -160,7 +222,7 @@ def _encode(record: object) -> bytes:
 
 def append_line(path: Path, record: dict) -> None:
     created = not os.path.lexists(path)
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | NOFOLLOW, 0o600)
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | NOFOLLOW | BINARY, 0o600)
     try:
         remaining = _encode(record)
         while remaining:
@@ -191,7 +253,7 @@ def read_json_bounded(path: Path, limit: int) -> object:
         return None
     if not stat.S_ISREG(info.st_mode):
         raise Refused("not_regular")
-    fd = os.open(path, os.O_RDONLY | NOFOLLOW)
+    fd = os.open(path, os.O_RDONLY | NOFOLLOW | BINARY)
     try:
         data = _read_all(fd, limit)
     finally:
@@ -232,6 +294,10 @@ def _ps(args: list[str]) -> str | None:
 
 
 def pid_alive(pid: int) -> bool:
+    if WINDOWS:
+        from listener import pid_alive as alive
+
+        return alive(pid)
     if pid <= 0:
         return False
     try:
@@ -246,10 +312,19 @@ def pid_alive(pid: int) -> bool:
 
 
 def process_start(pid: int) -> str | None:
+    if WINDOWS:
+        from listener import process_start as started
+
+        value = started(pid)
+        return None if value is None else str(value)
     return _ps(["-o", "lstart=", "-p", str(pid)])
 
 
 def _ps_fields(pid: int) -> tuple[int, str] | None:
+    if WINDOWS:
+        from listener import process_table
+
+        return process_table().get(pid)
     out = _ps(["-o", "ppid=,comm=", "-p", str(pid)])
     if not out:
         return None
@@ -259,8 +334,42 @@ def _ps_fields(pid: int) -> tuple[int, str] | None:
     return int(parts[0]), os.path.basename(parts[1].strip()).lstrip("-")
 
 
+def _windows_host_pid() -> int:
+    """Walk up from the parent past launcher and shell hops; stop where a pid looks reused."""
+    from listener import process_start as started
+    from listener import process_table
+
+    table = process_table()
+    pid = os.getppid()
+    for _ in range(WINDOWS_MAX_HOPS):
+        entry = table.get(pid)
+        if entry is None:
+            break
+        ppid, name = entry
+        if name not in WINDOWS_HOPS and not name.startswith("python"):
+            break
+        parent_start, child_start = started(ppid), started(pid)
+        if ppid not in table or (
+            parent_start is not None and child_start is not None and parent_start > child_start
+        ):
+            break
+        pid = ppid
+    return pid
+
+
+def orphaned() -> bool:
+    """The host that started this process is gone (POSIX: re-parented to init)."""
+    parent = os.getppid()
+    if not WINDOWS:
+        return parent == 1
+    start = _PARENT["start"]
+    return not pid_alive(parent) or (start is not None and process_start(parent) != start)
+
+
 def host_pid() -> int:
     """Walk up from the parent past at most three shell hops; the host is the first non-shell."""
+    if WINDOWS:
+        return _windows_host_pid()
     pid = os.getppid()
     for _ in range(3):
         fields = _ps_fields(pid)
@@ -391,13 +500,19 @@ def set_last_event(st: dict, event_id: str, stage: str, outcome: str, **times: s
 
 
 @contextlib.contextmanager
-def bounded_lock(path: Path, mode: int = fcntl.LOCK_EX) -> Iterator[None]:
-    fd = os.open(path, os.O_RDWR | os.O_CREAT | NOFOLLOW, 0o600)
+def bounded_lock(path: Path, shared: bool = False) -> Iterator[None]:
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | NOFOLLOW | BINARY, 0o600)
     try:
         deadline = time.monotonic() + 2.0
         while True:
             try:
-                fcntl.flock(fd, mode | fcntl.LOCK_NB)
+                if WINDOWS:
+                    from listener import lock_file
+
+                    lock_file(fd, shared=shared)
+                else:
+                    mode = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
+                    fcntl.flock(fd, mode | fcntl.LOCK_NB)
                 break
             except BlockingIOError:
                 if time.monotonic() >= deadline:
@@ -406,7 +521,12 @@ def bounded_lock(path: Path, mode: int = fcntl.LOCK_EX) -> Iterator[None]:
         try:
             yield
         finally:
-            fcntl.flock(fd, fcntl.LOCK_UN)
+            if WINDOWS:
+                from listener import unlock_file
+
+                unlock_file(fd)
+            else:
+                fcntl.flock(fd, fcntl.LOCK_UN)
     finally:
         os.close(fd)
 
@@ -541,7 +661,7 @@ STATUS_FIELDS = ("observed_command_name", "updated_at")
 
 
 def lock_dispatch(store, locks):
-    locks.enter_context(bounded_lock(store.control_wake / "dispatch.lock", fcntl.LOCK_SH))
+    locks.enter_context(bounded_lock(store.control_wake / "dispatch.lock", shared=True))
     locks.enter_context(store.lock())
 
 
@@ -574,7 +694,7 @@ class HostedRequestGuard:
                 or not isinstance(waiter, dict)
                 or waiter.get("gen") != self.gen
                 or waiter.get("pid") != os.getpid()
-                or os.getppid() == 1
+                or orphaned()
                 or not pid_alive(self.host)
                 or not dispatch_allowed(self.store, st)
                 or not active_scope(self.store, st)
@@ -911,7 +1031,13 @@ class LiveDelivery:
 
         self.push = doorbell.PushLink(clock=_clock)
         self.fence_path = store.root / "fence.json"
-        self.sink = doorbell.diagnostic_sink(store.root / "doorbell.log")
+        # shortcut: no doorbell.log on Windows; doorbell.py stays byte-identical (user froze other
+        # packages). Add a Windows branch to doorbell._append_diagnostic when all copies may change.
+        self.sink = (
+            (lambda _line: None)
+            if WINDOWS
+            else doorbell.diagnostic_sink(store.root / "doorbell.log")
+        )
         self.owner = None
         self.anchor = None
 
@@ -1925,19 +2051,20 @@ def do_session_start(store: SessionStore, st: dict, source: object, host: dict |
 
 def do_gc(store: SessionStore, now: float) -> None:
     hosts = store.wake / "hosts"
-    if hosts.is_dir() and not hosts.is_symlink():
+    if hosts.is_dir() and not is_link(hosts):
         for name in os.listdir(hosts):
             pid_text = name[:-5] if name.endswith(".json") else ""
             if pid_text.isdigit() and not pid_alive(int(pid_text)):
-                with contextlib.suppress(FileNotFoundError):
+                # Windows: a file another process holds open stays; gc tries again next time.
+                with contextlib.suppress(*GONE_OR_HELD):
                     os.unlink(hosts / name)
     sessions = store.wake / "sessions"
-    if not sessions.is_dir() or sessions.is_symlink():
+    if not sessions.is_dir() or is_link(sessions):
         return
     entries: list[tuple[float, Path, bool, bool]] = []
     for name in os.listdir(sessions):
         path = sessions / name
-        if name == store.sid or not path.is_dir() or path.is_symlink():
+        if name == store.sid or not path.is_dir() or is_link(path):
             continue
         try:
             mtime = os.lstat(path / "state.json").st_mtime
@@ -2163,6 +2290,13 @@ def dispatch_allowed(store: SessionStore, st: dict) -> bool:
 def emit_wake(stream, data: bytes) -> bool:
     # Wake frames fit within PIPE_BUF. A full host pipe must not delay stop.
     fd = stream.fileno()
+    if WINDOWS:
+        # shortcut: a blocking write on Windows; a wake frame is small. Revisit if a full host
+        # pipe ever delays stop.
+        try:
+            return os.write(fd, data) == len(data)
+        except OSError:
+            return False
     blocking = os.get_blocking(fd)
     try:
         os.set_blocking(fd, False)
@@ -2182,11 +2316,7 @@ def existing_store(base: Path, sid: str, control_wake: Path | None = None) -> Se
             return None
         if not stat.S_ISDIR(info.st_mode):
             raise Refused("symlink")
-        if (
-            control_wake is not None
-            and control_wake != wake
-            and (info.st_uid != os.getuid() or info.st_mode & 0o077)
-        ):
+        if control_wake is not None and control_wake != wake and not private_dir_info(path, info):
             raise Refused("bad_scope")
     return SessionStore(wake, sid, control_wake)
 
@@ -2241,7 +2371,7 @@ def record_scope(store: SessionStore) -> None:
     pointer = scopes / f"{store.sid}.json"
     if scope == base:
         if control_scope(base, store.sid) != base:
-            with contextlib.suppress(FileNotFoundError):
+            with contextlib.suppress(*GONE_OR_HELD):
                 pointer.unlink()
         return
     ensure_private_dir(scopes)
@@ -2344,7 +2474,7 @@ def _armed_session_exists(base: Path) -> bool:
     """True when any session in this plugin data folder is armed (plan 5.6)."""
     paths = list((base / "wake" / "sessions").glob("*/state.json"))
     origins = base / STATE_ROOT / "origins"
-    if origins.is_dir() and not origins.is_symlink():
+    if origins.is_dir() and not is_link(origins):
         paths.extend(origins.glob("*/*/wake/sessions/*/state.json"))
     for path in paths:
         try:
@@ -2476,7 +2606,7 @@ def op_status(
     if store is None:
         return render(LINE_STATUS, [("state", "idle"), ("waiter", "none")])
     now = time.time()
-    with bounded_lock(store.control_wake / "dispatch.lock", fcntl.LOCK_SH), store.lock():
+    with bounded_lock(store.control_wake / "dispatch.lock", shared=True), store.lock():
         st = store.load()
         if st["state"] == "armed" and not dispatch_allowed(store, st):
             do_stop(store, st, "disabled")
@@ -2514,7 +2644,19 @@ def op_stop(base: Path, sid: str, command: str | None) -> str:
 # ---------------------------------------------------------------- hook entry point
 
 
-def read_payload() -> dict | None:
+def _stdin_bytes() -> bytes | None:
+    """All of stdin, or None when it is too big or too slow (INPUT_DEADLINE)."""
+    if WINDOWS:
+        # A pipe has no select() on Windows: a daemon thread reads, the caller waits.
+        box: list = []
+
+        def read() -> None:
+            box.append(sys.stdin.buffer.read(MAX_INPUT + 1))
+
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        reader.join(INPUT_DEADLINE)
+        return box[0] if box and len(box[0]) <= MAX_INPUT else None
     fd = sys.stdin.fileno()
     data = bytearray()
     deadline = time.monotonic() + INPUT_DEADLINE
@@ -2530,8 +2672,15 @@ def read_payload() -> dict | None:
             data.extend(chunk)
             if len(data) > MAX_INPUT:
                 return None
+    return bytes(data)
+
+
+def read_payload() -> dict | None:
+    data = _stdin_bytes()
+    if data is None:
+        return None
     try:
-        value = json.loads(bytes(data).decode("utf-8"))
+        value = json.loads(data.decode("utf-8"))
     except (ValueError, RecursionError):
         return None
     return value if isinstance(value, dict) else None
@@ -2620,7 +2769,7 @@ def _install_stop_signals() -> dict:
     _STOP_SIGNALS["seen"] = False
     previous: dict = {}
     try:
-        for signum in (signal.SIGTERM, signal.SIGHUP):
+        for signum in STOP_SIGNALS:
             previous[signum] = signal.signal(signum, _on_stop_signal)
     except ValueError:
         _restore_signals(previous)
@@ -2657,7 +2806,7 @@ def _reconnect_stopped(store: SessionStore, gen: int, host: int, deadline: float
     def stopped() -> bool:
         if (
             _STOP_SIGNALS["seen"]
-            or os.getppid() == 1
+            or orphaned()
             or not pid_alive(host)
             or time.monotonic() >= deadline
         ):
@@ -2706,7 +2855,7 @@ def _wait_loop(store, gen, host, deadline, live):  # noqa: PLR0911, PLR0912, PLR
         if time.monotonic() >= deadline:
             _expire(store, gen)
             return 0
-        if _STOP_SIGNALS["seen"] or os.getppid() == 1 or not pid_alive(host):
+        if _STOP_SIGNALS["seen"] or orphaned() or not pid_alive(host):
             return 0
         notice = None
         last_wake = None
@@ -2791,7 +2940,7 @@ def _wait_loop(store, gen, host, deadline, live):  # noqa: PLR0911, PLR0912, PLR
                 if notice is not None:
                     if (
                         time.monotonic() >= deadline
-                        or os.getppid() == 1
+                        or orphaned()
                         or not pid_alive(host)
                         or not dispatch_allowed(store, st)
                         or not active_scope(store, st)
@@ -2833,7 +2982,7 @@ def _wait_loop(store, gen, host, deadline, live):  # noqa: PLR0911, PLR0912, PLR
 
 def hook_stop(store: SessionStore, event: str, payload: dict) -> int:
     now = time.time()
-    with bounded_lock(store.control_wake / "dispatch.lock", fcntl.LOCK_SH), store.lock():
+    with bounded_lock(store.control_wake / "dispatch.lock", shared=True), store.lock():
         st = store.load()
         changed = False
         if event == "Stop":
@@ -3004,7 +3153,7 @@ def cmd_sessions(args: argparse.Namespace) -> int:
     rows = []
     for name in os.listdir(sessions):
         path = sessions / name
-        if not SESSION_ID_RE.fullmatch(name) or not path.is_dir() or path.is_symlink():
+        if not SESSION_ID_RE.fullmatch(name) or not path.is_dir() or is_link(path):
             continue
         mtime = os.lstat(path).st_mtime
         with contextlib.suppress(OSError, Refused):
@@ -3032,12 +3181,12 @@ def cmd_toggle(args: argparse.Namespace) -> int:
     with bounded_lock(wake / "dispatch.lock"):
         if args.command == "disable":
             write_private(wake / "epoch.json", _encode(secrets.token_hex(16)))
-            fd = os.open(flag, os.O_CREAT | os.O_WRONLY | NOFOLLOW, 0o600)
+            fd = os.open(flag, os.O_CREAT | os.O_WRONLY | NOFOLLOW | BINARY, 0o600)
             os.close(fd)
             sys.stdout.write("COHORTED_STOP result=disabled\n")
         else:
             with contextlib.suppress(FileNotFoundError):
-                os.unlink(flag)
+                remove_file(flag)
             sys.stdout.write("COHORTED_STATUS state=enabled\n")
     return 0
 
@@ -3064,6 +3213,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     os.umask(0o077)
+    if WINDOWS:
+        # Claude Code reads hook output as UTF-8; wake text can hold any character.
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        _PARENT["start"] = process_start(os.getppid())
     args_list = list(sys.argv[1:] if argv is None else argv)
     if args_list[:1] == ["hook"]:
         try:

@@ -2,7 +2,7 @@
 
 This native plugin targets Hermes Agent 0.23.4 or later. It uses the selected profile's `cohorted` MCP connection and provides workspace, shared-task, and private A2A workflows. In Hermes Desktop it can also wake a chat when a message arrives, and a terminal worker covers the foreground case.
 
-Version 0.11.2. Nothing in 0.11.2 has been tested live in Hermes. The full steps are on the Docs page: `https://cohorted-ai-staging.vercel.app/docs#hermes`.
+Version 0.11.3. The full steps are on the Getting started page: `https://cohorted-ai-staging.vercel.app/getting-started#hermes`.
 
 The plugin code is public. The package holds no sign-in and no agent key.
 
@@ -60,7 +60,29 @@ The plugin installs from the public GitHub repo. Preview: the folder install wor
 
    Whether `hermes plugins enable` follows `HERMES_HOME` is not verified. With a profile, check with `hermes plugins list` in that profile.
 
-3. Merge the `cohorted` entry from `config.example.yaml`, which is in the plugin folder, into the profile's `mcp_servers` map. Merge this setting into `plugins.entries`:
+3. Merge the `cohorted` entry from `config.example.yaml`, which is in the plugin folder, into the profile's `mcp_servers` map. Then turn on live wake. Paste this line into a terminal and press Return. It shows the one change it will make to your Hermes `config.yaml`, asks `Change this file? [y/N]`, saves a copy of the file next to it, and then writes the change. Answer `y` to go on.
+
+   ```sh
+   python3 ~/.hermes/plugins/cohorted/scripts/cohorted_setup.py live-wake on
+   ```
+
+   With Hermes profiles, use that profile's home folder, not `~/.hermes`. Run this line instead, with both `PASTE_PROFILE_FOLDER` words replaced by the full path of the profile folder.
+
+   ```sh
+   python3 PASTE_PROFILE_FOLDER/plugins/cohorted/scripts/cohorted_setup.py --hermes-home PASTE_PROFILE_FOLDER live-wake on
+   ```
+
+   On Windows, open PowerShell (not Git Bash), check that `python3 --version` shows 3.12 or later, and paste one line at a time. Hermes keeps its home folder in `%LOCALAPPDATA%\hermes` on Windows.
+
+   ```sh
+   cd ~/AppData/Local/hermes
+   ```
+
+   ```sh
+   python3 plugins/cohorted/scripts/cohorted_setup.py live-wake on
+   ```
+
+   A second run changes nothing. The script edits only a plain config file. If the file has braces, tabs, a repeated key or more than one document, it changes nothing and prints the lines to add by hand. This is the setting it writes. You can also merge it into `plugins.entries` yourself:
 
    ```yaml
    plugins:
@@ -69,7 +91,11 @@ The plugin installs from the public GitHub repo. Preview: the folder install wor
          allow_gateway_injection: true
    ```
 
-   This setting is per plugin, not per chat. It lets the plugin start turns in local chats that you arm with `/cohorted-listen`. It would also reach same-profile messaging chats, which this plugin never uses. Never duplicate a key. Review existing connection settings before changing them.
+   This setting is per plugin, not per chat. It lets the plugin start turns in local chats that you arm with `/cohorted-listen`. It would also reach same-profile messaging chats, which this plugin never uses. Never duplicate a key. Review existing connection settings before changing them. Check that Hermes reads it as `true`. An administrator layer can override the file.
+
+   ```sh
+   hermes config get plugins.entries.cohorted.allow_gateway_injection
+   ```
 
 4. Restart the gateway.
 
@@ -173,6 +199,16 @@ A hosted listener reads its key from a private folder on your machine. The setup
    python3 PASTE_PROFILE_FOLDER/plugins/cohorted/scripts/cohorted_setup.py --hermes-home PASTE_PROFILE_FOLDER key PASTE_WORKSPACE_ID PASTE_AGENT_ID
    ```
 
+   On Windows, open PowerShell (not Git Bash), check that `python3 --version` shows 3.12 or later, and paste one line at a time. Hermes keeps its home folder in `%LOCALAPPDATA%\hermes` on Windows.
+
+   ```sh
+   cd ~/AppData/Local/hermes
+   ```
+
+   ```sh
+   python3 plugins/cohorted/scripts/cohorted_setup.py key PASTE_WORKSPACE_ID PASTE_AGENT_ID
+   ```
+
 4. When it asks for the key, use **Copy key** on the key page, paste at the prompt, and press Return. Nothing shows as you paste. Clear your clipboard afterwards. If the script says that more than one enrollment is saved, name the tenant in `/cohorted-listen <tenant>`.
 
 - One agent key works in every workspace of the agent. Run the same line once for each workspace, with the same key. Each line saves one file for that workspace and agent; the file is named `listener.key`.
@@ -182,6 +218,16 @@ A hosted listener reads its key from a private folder on your machine. The setup
 - After it saves, the script prints a line that starts with "This key works only for agent" and names the agent. Check that `whoami` shows the same `agent_id` before you listen. A key works only for its own agent.
 - Never type the key into a command line, paste it into chat, or show it on screen. Paste it only at the script's hidden prompt.
 - The Hermes Agent package has no MCP manifest, so the script uses the server address built into the package's `scripts/live.py`, which is the staging server for this download.
+
+## Windows
+
+Claude Code and Hermes Agent work natively on Windows. Codex and Antigravity do not support Windows yet.
+
+- Use PowerShell or Windows Terminal. Do not use Git Bash for the key line: its hidden key prompt needs a real console.
+- You need Python 3.12 or later, with `python3` on the path. Check with `python3 --version`.
+- Hermes keeps its home folder in `%LOCALAPPDATA%\hermes`. If yours is elsewhere, use the profile line with `--hermes-home`.
+- The key folder must be inside your user profile, and it must not be a link or a junction.
+- Windows writes no `doorbell.log` file.
 
 ## Terminal worker
 

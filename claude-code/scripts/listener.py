@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import argparse
-import fcntl
+import errno
+import functools
 import hashlib
 import http.client
 import json
@@ -18,6 +19,11 @@ from datetime import datetime
 from http import HTTPStatus
 from pathlib import Path
 from typing import NamedTuple
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
 
 CAPACITY = 20
 # Cold starts took ~4.3 s; 21 s matches Claude. A timed-out acquire can block retries for 30 s.
@@ -65,6 +71,278 @@ FAILURE_MESSAGES = {
 }
 
 
+WINDOWS = os.name == "nt"
+NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+NONBLOCK = getattr(os, "O_NONBLOCK", 0)
+BINARY = getattr(os, "O_BINARY", 0)
+STOP_SIGNALS = tuple(
+    getattr(signal, name) for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)
+)
+_REPARSE = stat.FILE_ATTRIBUTE_REPARSE_POINT
+_ERROR_ACCESS_DENIED = 5
+_ERROR_LOCK_VIOLATION = 33
+_QUERY_LIMITED = 0x1000  # PROCESS_QUERY_LIMITED_INFORMATION
+_SYNCHRONIZE = 0x00100000  # needed by WaitForSingleObject
+_WAIT_TIMEOUT = 0x102
+
+
+@functools.cache
+def _structs():
+    import ctypes
+    from ctypes import wintypes
+
+    class OVERLAPPED(ctypes.Structure):
+        _fields_ = (
+            ("Internal", ctypes.c_size_t),
+            ("InternalHigh", ctypes.c_size_t),
+            ("Offset", wintypes.DWORD),
+            ("OffsetHigh", wintypes.DWORD),
+            ("hEvent", wintypes.HANDLE),
+        )
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = (
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", wintypes.LONG),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", wintypes.WCHAR * 260),
+        )
+
+    return OVERLAPPED, PROCESSENTRY32W, wintypes.FILETIME
+
+
+@functools.cache
+def _kernel32():
+    """Windows only. Tests replace this function."""
+    import ctypes
+    from ctypes import wintypes
+
+    overlapped, entry, filetime = _structs()
+    dll = ctypes.WinDLL("kernel32", use_last_error=True)
+    handle, dword, boolean = wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL
+    ptr = ctypes.POINTER
+    for name, argtypes, restype in (
+        ("OpenProcess", [dword, boolean, dword], handle),
+        ("WaitForSingleObject", [handle, dword], dword),
+        (
+            "GetProcessTimes",
+            [handle, ptr(filetime), ptr(filetime), ptr(filetime), ptr(filetime)],
+            boolean,
+        ),
+        ("CloseHandle", [handle], boolean),
+        ("LockFileEx", [handle, dword, dword, dword, dword, ptr(overlapped)], boolean),
+        ("UnlockFileEx", [handle, dword, dword, dword, ptr(overlapped)], boolean),
+        ("CreateToolhelp32Snapshot", [dword, dword], handle),
+        ("Process32FirstW", [handle, ptr(entry)], boolean),
+        ("Process32NextW", [handle, ptr(entry)], boolean),
+    ):
+        function = getattr(dll, name)
+        function.argtypes, function.restype = argtypes, restype
+    return dll
+
+
+def _last_error():
+    import ctypes
+
+    return ctypes.get_last_error()
+
+
+def _handle(fd):
+    import msvcrt
+
+    return msvcrt.get_osfhandle(fd)
+
+
+def _has_reparse(info):
+    return bool(getattr(info, "st_file_attributes", 0) & _REPARSE)
+
+
+def owned(info):
+    if WINDOWS:
+        return not _has_reparse(info)
+    return info.st_uid == os.getuid()
+
+
+def private_file(info):
+    if WINDOWS:
+        return owned(info)
+    return info.st_uid == os.getuid() and not info.st_mode & 0o077
+
+
+def in_profile(path):
+    home = os.path.normcase(os.path.abspath(Path.home()))
+    try:
+        return os.path.commonpath([home, os.path.normcase(os.path.abspath(path))]) == home
+    except ValueError:  # another drive
+        return False
+
+
+def private_dir(path, info):
+    if WINDOWS:
+        return owned(info) and in_profile(path)
+    return private_file(info)
+
+
+def is_link(path):
+    path = Path(path)
+    if path.is_symlink():
+        return True
+    if not WINDOWS:
+        return False
+    try:
+        return _has_reparse(os.lstat(path))
+    except FileNotFoundError:
+        return False
+
+
+def open_nofollow(path, flags, mode=0o777):
+    if WINDOWS:
+        try:
+            info = os.lstat(path)
+        except FileNotFoundError:
+            pass
+        else:
+            if _has_reparse(info):
+                raise OSError(errno.ELOOP, "link refused", str(path))
+    # shortcut: lstat-then-open leaves a short race on Windows; only the same user can make
+    # links in the profile. Upgrade to CreateFileW with FILE_FLAG_OPEN_REPARSE_POINT if it changes.
+    return os.open(path, flags | NOFOLLOW | BINARY, mode)
+
+
+def lock_file(fd, shared=False):
+    """Take a non-waiting lock; raise BlockingIOError when another holder has it."""
+    if not WINDOWS:
+        fcntl.flock(fd, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
+        return
+    import ctypes
+
+    overlapped = _structs()[0]()
+    # 1 = LOCKFILE_FAIL_IMMEDIATELY, 2 = LOCKFILE_EXCLUSIVE_LOCK; byte 0, length 1.
+    if not _kernel32().LockFileEx(
+        _handle(fd), 1 | (0 if shared else 2), 0, 1, 0, ctypes.byref(overlapped)
+    ):
+        code = _last_error()
+        if code == _ERROR_LOCK_VIOLATION:
+            raise BlockingIOError(errno.EAGAIN, "locked")
+        raise ctypes.WinError(code)
+
+
+def unlock_file(fd):
+    """Windows may free a lock only some time after close, so call this before os.close."""
+    if not WINDOWS:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return
+    import ctypes
+
+    _kernel32().UnlockFileEx(_handle(fd), 0, 1, 0, ctypes.byref(_structs()[0]()))
+
+
+def _retry(call):
+    # Windows: another process or a virus scanner may hold the file open for a moment.
+    deadline = time.monotonic() + 1
+    while True:
+        try:
+            return call()
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
+
+
+def replace(src, dst):
+    if WINDOWS:
+        return _retry(lambda: os.replace(src, dst))
+    os.replace(src, dst)
+    return None
+
+
+def remove(path):
+    if WINDOWS:
+        return _retry(lambda: Path(path).unlink(missing_ok=True))
+    Path(path).unlink(missing_ok=True)
+    return None
+
+
+def fsync_dir(path):
+    if WINDOWS:
+        return
+    directory_fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
+def pid_alive(pid):
+    """Windows only; never call on POSIX (os.kill(pid, 0) means something else on Windows)."""
+    if pid <= 0:
+        return False
+    kernel32 = _kernel32()
+    handle = kernel32.OpenProcess(_QUERY_LIMITED | _SYNCHRONIZE, False, pid)
+    if not handle:
+        return _last_error() == _ERROR_ACCESS_DENIED  # denied means it exists
+    try:
+        return kernel32.WaitForSingleObject(handle, 0) == _WAIT_TIMEOUT
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def process_start(pid):
+    """Windows only: the creation time as one int, or None."""
+    import ctypes
+
+    kernel32 = _kernel32()
+    filetime = _structs()[2]
+    handle = kernel32.OpenProcess(_QUERY_LIMITED, False, pid)
+    if not handle:
+        return None
+    try:
+        created, exited, kernel, user = (filetime() for _ in range(4))
+        if not kernel32.GetProcessTimes(
+            handle,
+            ctypes.byref(created),
+            ctypes.byref(exited),
+            ctypes.byref(kernel),
+            ctypes.byref(user),
+        ):
+            return None
+        return (created.dwHighDateTime << 32) | created.dwLowDateTime
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def process_table():
+    """Windows only: pid -> (parent pid, lower-case exe name without .exe). Empty on failure."""
+    import ctypes
+
+    kernel32 = _kernel32()
+    entry_type = _structs()[1]
+    snapshot = kernel32.CreateToolhelp32Snapshot(2, 0)  # TH32CS_SNAPPROCESS
+    if snapshot is None or snapshot == ctypes.c_void_p(-1).value:
+        return {}
+    table = {}
+    try:
+        entry = entry_type()
+        entry.dwSize = ctypes.sizeof(entry_type)
+        found = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while found:
+            name = entry.szExeFile.lower()
+            table[entry.th32ProcessID] = (
+                entry.th32ParentProcessID,
+                name[:-4] if name.endswith(".exe") else name,
+            )
+            found = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snapshot)
+    return table
+
+
 def safe_reason(reason):
     return reason if isinstance(reason, str) and reason in FAILURE_MESSAGES else "failed"
 
@@ -86,9 +364,9 @@ def failure_reason(error):
 
 
 def read_private(path, limit):
-    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+    with os.fdopen(open_nofollow(path, os.O_RDONLY | NONBLOCK), "rb") as stream:
         info = os.fstat(stream.fileno())
-        if info.st_uid != os.getuid() or not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
+        if not private_file(info) or not stat.S_ISREG(info.st_mode):
             raise Refused("File must be private and owned by the current user.")
         data = stream.read(limit + 1)
         if len(data) > limit:
@@ -133,7 +411,7 @@ def listener_endpoint():
         raise Refused("Expected one Cohorted.ai MCP package manifest.")
     path, field = manifests[0]
     try:
-        url = json.loads(path.read_text())["mcpServers"]["cohorted"][field]
+        url = json.loads(path.read_text(encoding="utf-8"))["mcpServers"]["cohorted"][field]
     except (OSError, ValueError, KeyError, TypeError, RecursionError):
         raise Refused("Invalid Cohorted.ai MCP package manifest.") from None
     if url == LOOPBACK.origin + "/mcp":
@@ -163,7 +441,7 @@ def enrollment_path(root, endpoint, tenant):
 def require_private_directories(*directories):
     for directory in directories:
         info = directory.lstat()
-        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        if not stat.S_ISDIR(info.st_mode) or not private_dir(directory, info):
             raise ListenerFailure("enrollment_required")
 
 
@@ -190,9 +468,7 @@ def active_enrollment(root, endpoint, tenant):
             return True
         _, key = hosted_enrollment(root, endpoint, tenant)
         info = key.lstat()
-        return (
-            stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o077
-        )
+        return stat.S_ISREG(info.st_mode) and private_file(info)
     except (OSError, Refused):
         return False
 
@@ -303,11 +579,11 @@ def sequences(events, limit, max_version=INPUT_WAKE_VERSION):
 def open_state(directory, tenant):
     directory.mkdir(mode=0o700, exist_ok=True)
     info = directory.lstat()
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+    if not stat.S_ISDIR(info.st_mode) or not private_dir(directory, info):
         raise Refused("State directory must be private and owned by the current user.")
-    fd = os.open(directory / "lock", os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR, 0o600)
+    fd = open_nofollow(directory / "lock", os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        lock_file(fd)
         path = directory / "state.json"
         try:
             state = json.loads(read_private(path, 32768))
@@ -323,6 +599,8 @@ def open_state(directory, tenant):
         sequences(state["pending"], CAPACITY)
         yield path, state
     finally:
+        if WINDOWS:
+            unlock_file(fd)
         os.close(fd)
 
 
@@ -333,12 +611,8 @@ def save_state(path, state):
             json.dump(state, stream)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, path)
-        directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory_fd)
-        finally:
-            os.close(directory_fd)
+        replace(temporary, path)
+        fsync_dir(path.parent)
     finally:
         with suppress(FileNotFoundError):
             os.unlink(temporary)

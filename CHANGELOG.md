@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.3
+
+- Hermes Agent: one setup line turns on live wake: `cohorted_setup.py live-wake on`. It shows the change and asks before it writes. It keeps a backup of the Hermes config file.
+- Windows: Claude Code and Hermes Agent: the key line, live wake and listening run on Windows, in PowerShell, with Python 3.12 or later. Codex and Antigravity still need macOS or Linux.
+- The guides now point to the Getting started page. Old `/docs` links still work.
+- No change to task access. An old handover message stays readable until it expires.
+
 ## 0.11.2
 
 - Team-up hands the next part to the worker that the task description names for it. A third worker now gets the wake. When the name matches no agent, or more than one, the agent hands the task to the task owner.

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import fcntl
 import hashlib
 import json
 import os
@@ -112,14 +111,17 @@ def _read(path: Path) -> dict | None:
 def _active_owner(directory: Path) -> bool:
     try:
         listener.require_private_directories(directory)
-        with os.fdopen(os.open(directory / "lock", os.O_NOFOLLOW | os.O_RDONLY), "rb") as lock:
+        with os.fdopen(listener.open_nofollow(directory / "lock", os.O_RDONLY), "rb") as lock:
             info = os.fstat(lock.fileno())
-            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            if not stat.S_ISREG(info.st_mode) or not listener.private_file(info):
                 return False
             try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                listener.lock_file(lock.fileno())
             except BlockingIOError:
                 return True
+            # Free the probe lock before the file closes: a late Windows unlock would make the
+            # real owner see "busy".
+            listener.unlock_file(lock.fileno())
     except (OSError, listener.Refused):
         pass
     return False
@@ -150,7 +152,7 @@ def _confirmed(directory: Path, tenant: str, identity: tuple[int, ...]) -> tuple
 def lookup(root: Path, tenant: str, *, receipt: bool = False) -> str | dict | None:
     directory, key = enrolled(root, tenant)
     info = key.lstat()
-    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+    if not stat.S_ISREG(info.st_mode) or not listener.private_file(info):
         raise listener.ListenerFailure("key_unreadable")
     identity = _identity(info)
     phase, active = _confirmed(directory, tenant, identity)
@@ -249,7 +251,13 @@ class _Push:
         self.link = doorbell.PushLink(clock=_clock)
         self.channel = None
         self.fence_path = directory / "fence.json"
-        self.sink = doorbell.diagnostic_sink(directory / "doorbell.log")
+        # shortcut: no doorbell.log on Windows; doorbell.py stays byte-identical (user froze the
+        # other packages). Add a Windows branch to doorbell._append_diagnostic when all may change.
+        self.sink = (
+            (lambda _line: None)
+            if listener.WINDOWS
+            else doorbell.diagnostic_sink(directory / "doorbell.log")
+        )
         self.saved = doorbell.load_fence(self.fence_path)
         self.generation_resets = 0
         self.more = False  # the last replay page was full, so more messages wait on the server
@@ -1318,7 +1326,7 @@ def run(  # noqa: PLR0912, PLR0915 (one listen: attempts, waits and the stop ord
         # The old worker's lease may still be held: allow the lease_busy grace from this restart.
         policy.lease_confirmed()
     try:
-        receipt.unlink(missing_ok=True)
+        listener.remove(receipt)
         if not current():
             raise listener.ListenerFailure("enrollment_required")
         listener.save_state(active, {**scope, "state": "starting", "deadline": max_deadline})
@@ -1366,8 +1374,8 @@ def run(  # noqa: PLR0912, PLR0915 (one listen: attempts, waits and the stop ord
         notify("expired")
     finally:
         # Fence locally before waiting on the best-effort network release (B8-20, C20.5).
-        active.unlink(missing_ok=True)
-        receipt.unlink(missing_ok=True)
+        listener.remove(active)
+        listener.remove(receipt)
         push.close_channel()
         if push.link.fence is not None and release_lease(client, dict(params)):
             doorbell.forget_fence(push.fence_path)
@@ -1385,7 +1393,7 @@ def single_enrollment(root: Path) -> str | None:
     tenants = []
     for directory in candidates:
         try:
-            if directory.is_symlink() or not directory.is_dir():
+            if listener.is_link(directory) or not directory.is_dir():
                 continue
             record = json.loads(listener.read_private(directory / "enrollment.json", 1024))
             key = (directory / "listener.key").lstat()
@@ -1514,7 +1522,7 @@ def main() -> int:
     if not (
         sys.stdin.isatty()
         and sys.stdout.isatty()
-        and os.tcgetpgrp(sys.stdin.fileno()) == os.getpgrp()
+        and (listener.WINDOWS or os.tcgetpgrp(sys.stdin.fileno()) == os.getpgrp())
     ):
         parser.exit(1, "Start listening yourself in an interactive foreground terminal.\n")
     signal.signal(signal.SIGTERM, _interrupt)
