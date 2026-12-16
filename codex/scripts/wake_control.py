@@ -116,6 +116,21 @@ def wait_until(check):
         time.sleep(0.1)
 
 
+def spawn(fd, *arguments):
+    """Start this script again as a worker that keeps the owner lock `fd`."""
+    env = {key: os.environ[key] for key in ("HOME", "CODEX_HOME") if key in os.environ}
+    env["PATH"] = os.defpath
+    return subprocess.Popen(  # noqa: S603
+        [sys.executable, str(Path(__file__).resolve()), *arguments, "--owner", str(fd)],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        pass_fds=(fd,),
+    )
+
+
 def listener_status(record, active, *, repeat=False):
     phase = record.get("phase")
     if phase == "failed":
@@ -361,30 +376,17 @@ def control(directory, action, thread, tenant, *, origin=None, max_wakes=None):
                         **({"origin": origin} if origin is not None else {}),
                     },
                 )
-                env = {key: os.environ[key] for key in ("HOME", "CODEX_HOME") if key in os.environ}
-                env["PATH"] = os.defpath
-                child = subprocess.Popen(  # noqa: S603
-                    [
-                        sys.executable,
-                        str(Path(__file__).resolve()),
-                        "_worker",
-                        "--thread",
-                        thread,
-                        "--tenant",
-                        tenant,
-                        "--run-id",
-                        run_id,
-                        "--owner",
-                        str(fd),
-                        *(("--origin", origin) if origin is not None else ()),
-                        *(("--max-wakes", str(max_wakes)) if max_wakes is not None else ()),
-                    ],
-                    env=env,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    start_new_session=True,
-                    pass_fds=(fd,),
+                child = spawn(
+                    fd,
+                    "_worker",
+                    "--thread",
+                    thread,
+                    "--tenant",
+                    tenant,
+                    "--run-id",
+                    run_id,
+                    *(("--origin", origin) if origin is not None else ()),
+                    *(("--max-wakes", str(max_wakes)) if max_wakes is not None else ()),
                 )
         elif action == "stop" and running(owner):
             record = read_record(status)
@@ -422,11 +424,130 @@ def native_directory(tenant, thread):
     return Path.home() / ".codex" / f"cohorted-native-{tenant.replace('/', '-')}-{thread}"
 
 
+# guided setup: no saved key yet
+
+
+def setup_directory(thread):
+    return Path.home() / ".codex" / f"cohorted-native-setup-{thread}"
+
+
+def setup_waiting(thread):
+    owner = setup_directory(thread) / "managed-owner.lock"
+    return owner.is_file() and running(owner)
+
+
+def launch_setup(thread, max_wakes):
+    """Start the worker that waits for the key mark press, unless one waits already."""
+    directory = setup_directory(thread)
+    directory.mkdir(mode=0o700, exist_ok=True)
+    owner = directory / "managed-owner.lock"
+    with lock(directory / "managed-control.lock"):
+        if running(owner):
+            return
+        run_id = uuid4().hex
+        save_state(directory / "managed-status.json", {"run": run_id, "phase": "setup"})
+        with lock(owner) as fd:
+            spawn(
+                fd,
+                "_setup",
+                "--thread",
+                thread,
+                "--run-id",
+                run_id,
+                *(("--max-wakes", str(max_wakes)) if max_wakes is not None else ()),
+            )
+
+
+def setup_worker(thread, run_id, owner, *, max_wakes=None):
+    """Wait for the person, save the key, then start the usual listener for its tenant."""
+    import cohorted_setup
+
+    with os.fdopen(owner, "rb"):
+        stop = setup_directory(thread) / "managed-stop.json"
+        signalled = {"seen": False}
+
+        def on_signal(_signum, _frame):
+            signalled["seen"] = True
+
+        def stopped():
+            return signalled["seen"] or read_record(stop).get("run") == run_id
+
+        for signum in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(signum, on_signal)
+        try:
+            endpoint = listener_endpoint()
+            tenant = cohorted_setup.finish_setup(
+                Path.home() / STATE_ROOT, endpoint, "codex", stopped
+            )
+            if tenant is None:
+                return
+            directory = native_directory(tenant, thread)
+            directory.mkdir(mode=0o700, exist_ok=True)
+            control(directory, "start", thread, tenant, origin=endpoint.origin, max_wakes=max_wakes)
+        except (cohorted_setup.Refusal, Refused) as error:
+            post_notice(CODEX, thread, f"{FAILURE_MARKER}\n{error}\n{FAILURE_GUARD}")
+        except (OSError, ValueError, TypeError, RecursionError):
+            text = "Setup did not finish. Type the listen command again."
+            post_notice(CODEX, thread, f"{FAILURE_MARKER}\n{text}\n{FAILURE_GUARD}")
+
+
+def listen_tenant(thread, tenant, endpoint, max_wakes):
+    """The tenant to listen in. None: a setup was started and its lines are printed."""
+    import cohorted_setup
+
+    root = Path.home() / STATE_ROOT
+    try:
+        found = cohorted_setup.usable_tenant(root, endpoint, "codex", tenant)
+        if found is None:
+            result = cohorted_setup.begin_setup(root, endpoint, "codex")
+            if result is None:
+                found = tenant
+            elif result["state"] == "active":
+                found = result["tenant"]
+            else:
+                launch_setup(thread, max_wakes)
+                lines = [*result["lines"], cohorted_setup.SETUP_WAITING]
+                if not result["asked"]:
+                    lines.append(cohorted_setup.SETUP_VALUES.format(**result["values"]))
+                print("\n".join(lines))
+                return None
+    except cohorted_setup.Refusal as refusal:
+        raise Refused(str(refusal)) from None
+    if not found:
+        raise Refused(
+            failure_message("enrollment_required")
+            if found is None
+            else "Several workspaces are saved. Use the exact workspace/agent UUIDs."
+        )
+    return found
+
+
+def setup_control(thread, action):
+    """`status` or `stop` while a setup waits."""
+    import cohorted_setup
+
+    if action == "status":
+        return cohorted_setup.SETUP_WAITING
+    directory = setup_directory(thread)
+    owner = directory / "managed-owner.lock"
+    run_id = read_record(directory / "managed-status.json").get("run")
+    save_state(directory / "managed-stop.json", {"run": run_id})
+    wait_until(lambda: not running(owner))
+    return "Stop pending." if running(owner) else "Stopped."
+
+
+def only_tenant():
+    import cohorted_setup
+
+    saved = cohorted_setup.saved_tenants(Path.home() / STATE_ROOT, listener_endpoint())
+    return saved[0] if len(saved) == 1 else None
+
+
 def main():  # noqa: PLR0912, PLR0915 (fixed CLI routing)
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("action", choices=("start", "status", "stop", "_worker"))
+    parser.add_argument("action", choices=("start", "status", "stop", "_worker", "_setup"))
     parser.add_argument("--thread")
-    parser.add_argument("--tenant", required=True)
+    parser.add_argument("--tenant")
     parser.add_argument("--run-id")
     parser.add_argument("--owner", type=int)
     parser.add_argument("--origin")
@@ -436,7 +557,7 @@ def main():  # noqa: PLR0912, PLR0915 (fixed CLI routing)
     if any(word.startswith("--max") and word != "--max-wakes" for word in sys.argv[1:]):
         parser.exit(1, f"{WAKE_CAP_USAGE}\n")
     args = parser.parse_args()
-    if args.action != "_worker":
+    if args.action not in ("_worker", "_setup"):
         host_thread = os.environ.get("CODEX_THREAD_ID", "")
         if args.thread is None:
             if not re.fullmatch(UUID, host_thread):
@@ -444,15 +565,42 @@ def main():  # noqa: PLR0912, PLR0915 (fixed CLI routing)
             args.thread = host_thread
         elif re.fullmatch(UUID, host_thread) and args.thread != host_thread:
             parser.error("Requested chat UUID does not match the current Codex chat.")
-    if not re.fullmatch(UUID, args.thread or "") or not re.fullmatch(f"{UUID}/{UUID}", args.tenant):
+    if not re.fullmatch(UUID, args.thread or "") or (
+        args.tenant is not None and not re.fullmatch(f"{UUID}/{UUID}", args.tenant)
+    ):
         parser.error("Use the exact chat UUID and workspace/agent UUIDs.")
     try:
         values = args.max_wakes or []
         if len(values) > 1:
             raise Refused(WAKE_CAP_USAGE)
         max_wakes = parse_max_wakes(values[0] if values else None)
-        if values and args.action not in ("start", "_worker"):
+        if values and args.action not in ("start", "_worker", "_setup"):
             parser.error("--max-wakes applies only to start.")
+        if args.action == "_setup":
+            if args.owner is None or not RUN_ID.fullmatch(args.run_id or ""):
+                parser.error("Worker ownership required.")
+            setup_worker(args.thread, args.run_id, args.owner, max_wakes=max_wakes)
+            return
+        tenant = args.tenant
+        if args.action in ("status", "stop") and setup_waiting(args.thread):
+            directory = native_directory(tenant, args.thread) if tenant else None
+            if directory is None or not (
+                (directory / "managed-owner.lock").is_file()
+                and running(directory / "managed-owner.lock")
+            ):
+                print(setup_control(args.thread, args.action))
+                return
+        if args.action == "start":
+            endpoint = listener_endpoint()
+            if endpoint.tls:
+                tenant = listen_tenant(args.thread, tenant, endpoint, max_wakes)
+                if tenant is None:
+                    return
+        elif tenant is None and args.action != "_worker":
+            tenant = only_tenant()
+        if tenant is None:
+            parser.error("Use the exact chat UUID and workspace/agent UUIDs.")
+        args.tenant = tenant
         directory = native_directory(args.tenant, args.thread)
         directory.mkdir(mode=0o700, exist_ok=True)
         info = directory.lstat()

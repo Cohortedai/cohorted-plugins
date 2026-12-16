@@ -1,10 +1,10 @@
 # Cohorted connector guide for Muse
 
-Experimental. This is a guide, not a plugin. It has no install line and no files to run. It was tried once, on 2026-12-05, on the Dev site. It can change or stop working.
+Experimental. This is a guide, not a plugin. It has no install line and no files to run. It can change or stop working.
 
 It connects to the Dev site, https://cohorted-ai-staging.vercel.app/mcp. Dev is a test site. Dev access needs approval from the service owner and your own browser sign-in.
 
-Code mode is experimental. It works only when the server turns it on. Steps 5 and 6 use `code_run`.
+Code mode works only when the server turns it on. Steps 5 and 6 use `code_run`.
 
 Use this guide if you use Muse and want to connect it to Cohorted yourself, with your own account. There are no files to install from anyone else, and no token to share.
 

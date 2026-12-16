@@ -9,8 +9,8 @@ description: Stop opt-in live Cohorted.ai wakes in this Codex chat.
 - Listening runs until you stop it or the host ends it.
 
 **Inputs**
-- Start it with `$listen <tenant> [--max-wakes <N>]`, where `<tenant>` is `WORKSPACE_UUID/AGENT_UUID`.
-- Require the exact tenant from the user or trusted host metadata. Reuse it in this chat.
+- Start it with `$listen [<tenant>] [--max-wakes <N>]`, where `<tenant>` is `WORKSPACE_UUID/AGENT_UUID`.
+- Take the tenant only from the user or trusted host metadata, and reuse it in this chat. With no tenant, run the controller with no `--tenant`: it finds the waiting setup or the one saved tenant, or it starts setup.
 - `--max-wakes <N>`: optional, a whole number from 1 to 1000. Listening stops after the Nth wake; without it there is no cap.
 
 **Steps**
@@ -18,7 +18,7 @@ description: Stop opt-in live Cohorted.ai wakes in this Codex chat.
    - If the user explicitly supplied a target UUID, pass it as `--thread CHAT_UUID`.
    - If that target conflicts with the trusted current chat UUID, pause and report it.
    - If the controller reports that the current chat UUID is unavailable or invalid, report that result without trying other sources.
-2. Confirm that the user enrolled a private listener credential for this tenant and the configured origin.
+2. Know where the private listener credential lives. The controller checks it, and starts setup when there is none.
    - A loopback installation uses `$HOME/.codex/cohorted-listener-state/listener.key`.
    - An HTTPS installation uses its own origin and tenant enrollment under `$HOME/.codex/cohorted-listener-state`.
 3. Resolve `../../scripts/wake_control.py` relative to this loaded skill's directory.
@@ -27,6 +27,11 @@ description: Stop opt-in live Cohorted.ai wakes in this Codex chat.
 ```text
 python3 /absolute/path/to/packaged/scripts/wake_control.py stop --tenant WORKSPACE_UUID/AGENT_UUID
 ```
+
+**Setup**
+- Setup needed: show the plugin's line exactly. Never show or ask for a key.
+- When the output has a `setup_request arguments:` line, call the `setup_request` tool once with exactly those values, then end the turn. The controller waits and starts listening by itself after the user presses the key mark in the console.
+- If `setup_request` is not in your tool list, or its call fails, say so and point to "Set up by hand" on the Getting started page.
 
 **Errors**
 The controller needs `~/.codex` listener state and the Cohorted.ai server from the installed MCP manifest.

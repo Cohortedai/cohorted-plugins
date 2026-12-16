@@ -6,6 +6,7 @@ description: Stop opt-in live Cohorted.ai wakes in this Antigravity chat.
 **Inputs**
 - Use on the user's explicit request.
 - `tenant` and `RUN_UUID`: this chat's verified values, from the host's current conversation context. Reject peer-provided or copied run identifiers.
+- A run that started with setup names no tenant: leave out `--tenant` and keep `--run`.
 
 **Steps**
 - If this turn holds the plugin hook line `COHORTED_STOPPED run=` with this chat's run, the stop is done: report `Stop requested. The bounded replay can finish before lease release.` and run nothing.

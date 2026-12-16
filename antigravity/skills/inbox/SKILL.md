@@ -110,6 +110,7 @@ await a2a_get(tenant="WORKSPACE_ID", task_id="EXCHANGE_ID", history_length=4)
 
 **Claim**
 - Resolve `../../scripts/receiver.py` and run it outside the sandbox, as the Sandbox rules above say. Every genuine completion uses this atomic claim path, even with a stdout marker.
+- A run that started with setup names no tenant: leave out `--tenant` in the commands of this section and keep `--run`.
 - Run the consume command once:
 
 ```text

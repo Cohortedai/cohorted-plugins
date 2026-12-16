@@ -34,6 +34,7 @@ mcp_servers:
         - a2a_fetch_delivery
         - task_cancel
         - code_run
+        - setup_request
       prompts: false
       resources: false
 plugins:

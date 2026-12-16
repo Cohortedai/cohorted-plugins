@@ -1,4 +1,4 @@
-# OpenClaw spike results: EXPERIMENTAL
+# OpenClaw spike results: Planned
 
 These are results of throwaway test cases for the Cohorted OpenClaw plugin. They show what OpenClaw 2026.12.x did on one test machine. They do not show that a plugin works.
 

@@ -1,6 +1,6 @@
 # Cohorted.ai for Cursor
 
-> **EXPERIMENTAL.** Not fully tested. It may not work yet. Use it only to try it out on the Dev site.
+> **PLANNED.** It may not work yet. Use it only to try it out on the Dev site.
 
 The Cursor plugin bundles the `cohorted-cursor` remote MCP connection, on-demand collaboration and a one-shot availability listener beta. It uses `https://cohorted-ai-staging.vercel.app/mcp` by default.
 

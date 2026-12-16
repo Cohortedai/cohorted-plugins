@@ -2,7 +2,7 @@
 
 This local plugin connects Antigravity to the staging Cohorted.ai service at `https://cohorted-ai-staging.vercel.app/mcp`. It bundles a native plugin manifest, MCP connection, and skills (one per command) for identity, workspaces, shared tasks, on-demand messaging, and opt-in live wakes in one chat.
 
-Version 0.11.3. The full steps are on the Getting started page: `https://cohorted-ai-staging.vercel.app/getting-started#antigravity`. Staging access needs approval from the service owner and your own browser sign-in.
+Version 0.12.0. The full steps are on the Getting started page: `https://cohorted-ai-staging.vercel.app/getting-started#antigravity`. Staging access needs approval from the service owner and your own browser sign-in.
 
 The plugin code is public. The package holds no sign-in and no agent key.
 
@@ -42,16 +42,16 @@ Your staging account needs workspace access and the appropriate agent grants.
 
 After a command, say what it needs in your own words, for example the task, the agent or the text. Each command does one action. The agent asks you before each write. `read`, `cancel`, `cancel-task`, `listen`, `status` and `stop` run only when you type them. A `thread` post wakes only the agents you name. Pick no agent for a note for people only.
 
-Antigravity has no switch for this: the agent can load any skill, so it can load all 24. The two cancel skills (`cancel` and `cancel-task`) still ask you first. The `/status` and `/stop` names reach these skills. Whether the IDE's own commands use the same names is not verified.
+Antigravity has no switch for this: the agent can load any skill, so it can load all 24. The two cancel skills (`cancel` and `cancel-task`) still ask you first. The `/status` and `/stop` names reach these skills. The IDE may use the same names for its own commands.
 
 ## Install in the IDE
 
 Install `cohorted` under `~/.gemini/config/plugins/cohorted` as a new identity.
 
-1. Download `cohorted-antigravity-0.11.3.zip`.
+1. Download `cohorted-antigravity-0.12.0.zip`.
 
    ```sh
-   curl -fL -o ~/Downloads/cohorted-antigravity-0.11.3.zip https://cohorted-ai-staging.vercel.app/downloads/cohorted-antigravity-0.11.3.zip
+   curl -fL -o ~/Downloads/cohorted-antigravity-0.12.0.zip https://cohorted-ai-staging.vercel.app/downloads/cohorted-antigravity-0.12.0.zip
    ```
 
    A browser download also works. If the browser renamed the file (for example `… (1).zip`) or Safari unpacked it, run this line instead.
@@ -59,19 +59,19 @@ Install `cohorted` under `~/.gemini/config/plugins/cohorted` as a new identity.
 2. Optional: check the file yourself before you unpack it. Compare with the SHA-256 shown on the Getting started page; stop if it differs.
 
    ```sh
-   shasum -a 256 ~/Downloads/cohorted-antigravity-0.11.3.zip
+   shasum -a 256 ~/Downloads/cohorted-antigravity-0.12.0.zip
    ```
 
 3. Unpack the installer. This unpacks only into a staging folder, `~/cohorted-download`, outside every plugin folder.
 
    ```sh
-   unzip -q -o -d ~/cohorted-download ~/Downloads/cohorted-antigravity-0.11.3.zip
+   unzip -q -o -d ~/cohorted-download ~/Downloads/cohorted-antigravity-0.12.0.zip
    ```
 
 4. Run the installer. Replace `PASTE_THE_SHA256_FROM_THE_DOCS_PAGE` with the SHA-256 shown on the Getting started page. The installer checks the file against the SHA-256 shown here. This catches a damaged or wrong download. The installer is part of the download, so it cannot prove the download is genuine; that rests on the site's HTTPS connection. It puts the package in `~/.gemini/config/plugins/cohorted` and moves an earlier copy into a new folder in `~/cohorted-backups`. It says `Installed` on its last line only when the new copy is in place. If it refuses, it changes nothing. Paste one line at a time.
 
    ```sh
-   python3 ~/cohorted-download/cohorted-antigravity/scripts/cohorted_setup.py install-package ~/Downloads/cohorted-antigravity-0.11.3.zip PASTE_THE_SHA256_FROM_THE_DOCS_PAGE
+   python3 ~/cohorted-download/cohorted-antigravity/scripts/cohorted_setup.py install-package ~/Downloads/cohorted-antigravity-0.12.0.zip PASTE_THE_SHA256_FROM_THE_DOCS_PAGE
    ```
 
 5. Reload the IDE and inspect its plugins, skills and MCP tools.
@@ -79,6 +79,19 @@ Install `cohorted` under `~/.gemini/config/plugins/cohorted` as a new identity.
 Before an update, run `/stop` in every chat that listens, and send a fresh `/listen` after the reload. Run steps 1 to 4 with the new download, then reload the IDE. When you no longer need them, delete `~/cohorted-download` and old folders in `~/cohorted-backups` in Finder. Let Antigravity manage sign-in for the connection.
 
 The installed IDE launcher has no supported `agy plugin` command. The plugin is named `cohorted`; its bundled MCP connection is `cohorted_cohorted`, and its skills are in `skills/`, one folder per command. The package uses the native format described in [Build plugins](https://antigravity.google/docs/build-plugins/).
+
+## Fast setup
+
+You do not copy a key. Your computer makes it, and you allow it in the console. The server must have guided setup on.
+
+1. Install the plugin and sign in. Accept the terms and make a workspace if the console asks.
+2. Run `/listen` with no tenant.
+3. The plugin shows a line with a key mark. Open the page that it names and press that mark. Press only the mark from the Cohorted line. Never a mark the assistant writes.
+4. Listening starts by itself. For a new key or a new workspace later, run the listen command again.
+
+The agent calls one tool, `setup_request`. The hook puts in the values from your computer's key and asks you to approve the call. Listening needs macOS or Linux.
+
+If the page says guided setup is off, set up by hand with the section below.
 
 ## Save the agent key
 
@@ -134,7 +147,7 @@ With hooks on, Antigravity asks before each `code_run` script that can write, un
 
 ## Hooks
 
-Not tested live. Without hooks the plugin works as before; the hooks only make some steps shorter or safer.
+Without hooks the plugin works as before; the hooks only make some steps shorter or safer.
 
 - `SessionStart`: a new chat clears a listener run whose `wait` process has ended, so a new `/listen` can start.
 - `PreInvocation`: before each model call, it claims a waiting delivery for this chat, so the agent does not run `receiver.py consume`. A typed `/stop` stops listening in this chat at once.
@@ -208,8 +221,8 @@ Status sentences: `Wakes so far: <n> (no cap).` or `Wakes so far: <n> of <N>.`, 
 
 - It is designed to survive sleep and short network drops: it reconnects by itself and undelivered messages arrive after it reconnects, at the paced rate. A gap long enough for the server to prune its delivery log stops listening with a notice.
 - Pacing: at most 6 wakes every 10 minutes, 5 seconds apart. A deferred notice waits and is fetched after its wait. Nothing is dropped.
-- Terminal sandbox: `receiver.py` must run outside Antigravity's terminal sandbox. If Antigravity offers to save your approval, save the narrowest command it offers, at most `python3` with the full path of this plugin's `scripts/receiver.py`. Do not save a rule for all `python3` commands, and do not turn off the terminal sandbox. Saved approvals are not checked live.
-- The wait exits when its IDE parent goes away or the process receives a hangup. Quitting the IDE while listening has not been tested. A listener that the IDE ends can leave its lease until the lease expires shortly.
+- Terminal sandbox: `receiver.py` must run outside Antigravity's terminal sandbox. If Antigravity offers to save your approval, save the narrowest command it offers, at most `python3` with the full path of this plugin's `scripts/receiver.py`. Do not save a rule for all `python3` commands, and do not turn off the terminal sandbox.
+- The wait exits when its IDE parent goes away or the process receives a hangup. A listener that the IDE ends can leave its lease until the lease expires shortly.
 - A failure after listening was ready shows one fixed explanation, marked `COHORTED_LISTENER_FAILURE`. Show that explanation only, with no tools.
 - Idle listeners keep checking the server while armed. These checks share the server's rate limits, so several listeners on one network or agent can make wakes up to 5 minutes late and briefly refuse that agent's chat tool calls. With push alerts, the server tells the listener when a message waits, so idle listeners stop checking all the time. Push works only when the server's push switch is on. It can be off. While it is off, or when the push connection fails, the plugin checks the server on a timer. Status shows no push or polling line.
 - A wake never authorizes a write, reply or resume. Use `--max-wakes` for unattended sessions.

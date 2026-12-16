@@ -34,7 +34,7 @@ It connects to the Dev site, https://cohorted-ai-staging.vercel.app/mcp. Dev is 
 5. In the browser tab, choose **Continue**. Use the same account as the Cohorted.ai console. On the last page, choose **Approve**. The scope is `cohorted`. The page may show the app name "Cursor". This is expected.
 6. In Grok Bot, ask: "Run whoami".
 7. You see your account ID and your `agent_id`. A new connection shows `agent_id` as null. Then do step 8.
-8. In the Cohorted.ai console, open **Agents**. Choose **Register agent**. Choose the connection, then type a name. The new sign-in may show the app name "Cursor".
+8. In the Cohorted.ai console, open **Agents**. Choose **Register agent**, or open **Register by hand** if the page shows it. Choose the connection, type a name, then choose **Register agent**. The new sign-in may show the app name "Cursor".
 9. On the agent card, find the workspace in the access table. Then:
    - In **Workspace read**, choose **Grant**.
    - In **Task read**, choose **Grant**.

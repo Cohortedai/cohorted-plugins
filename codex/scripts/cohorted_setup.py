@@ -10,6 +10,9 @@ A Hermes Agent profile adds `--hermes-home <dir>` before `install-package`, `key
 download. This script is part of the download, so it cannot prove that the download is
 genuine; that rests on the site's HTTPS connection.
 
+The plugin's listen command also imports this file for guided setup: it makes the agent key on
+this computer and waits until the person allows it in the Cohorted console.
+
 Standard library only, for the host's `python3` (3.9 or later). It starts no other program.
 It replaces your plugin copy by moving the old one to a backup folder, and deletes none.
 
@@ -30,6 +33,7 @@ sys.dont_write_bytecode = True
 import contextlib
 import getpass
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -38,11 +42,13 @@ import secrets
 import shlex
 import stat
 import tempfile
+import time
 import unicodedata
 import warnings
 import zipfile
 import zlib
 from datetime import datetime, timezone
+from http import HTTPStatus
 from pathlib import Path
 
 USAGE = """Usage:
@@ -582,17 +588,7 @@ def save_key(workspace: str, agent: str, host: str, hermes_option: str | None) -
         raise refuse(BAD_KEY, NOTHING_SAVED)
 
     os.umask(0o077)
-    for folder in folders:
-        private_folder(folder, BAD_FOLDER, NOTHING_SAVED)
-    record = json.dumps({"origin": endpoint.origin, "tenant": tenant}, separators=(",", ":"))
-    write_private(directory / "enrollment.json", record.encode())
-    write_private(directory / "listener.key", value.encode())
-    if host == "hermes":
-        check_hermes_key(root, tenant, directory / "listener.key")
-    else:
-        listener.hosted_enrollment(root, endpoint, tenant)
-        if not listener.active_enrollment(root, endpoint, tenant):
-            raise Refusal(NOT_ACCEPTED)
+    save_enrollment(root, endpoint, host, tenant, value)
 
     print(f"Saved for {tenant}. Now listen with that tenant.")
     print(f"This key works only for agent {agent}. In the chat, whoami must show this agent_id.")
@@ -605,6 +601,276 @@ def save_key(workspace: str, agent: str, host: str, hermes_option: str | None) -
     print(listen[host])
     if host == "hermes" and not only_hermes_enrollment(root, tenant):
         print(MORE_THAN_ONE)
+
+
+# guided setup
+#
+# The plugin makes the agent key on this computer and keeps it. Only its prefix and SHA-256 go
+# through the model. The person allows it in the console by pressing the key mark shown here. The
+# line that the person reads is built from the package's own server address, never from a reply.
+
+SETUP_SECONDS = 600
+# The server takes a press for 10 minutes and then applies it: wait longer than that.
+SETUP_GRACE_SECONDS = 120
+SETUP_STEP_SECONDS = 3
+SETUP_BUSY_SECONDS = 10
+SETUP_CALL_SECONDS = 10
+SETUP_FIRST_CALL_SECONDS = 5
+MAX_STATUS_BYTES = 65536
+SETUP_OPEN = "Open {origin}/console/setup and press key mark {mark}."
+SETUP_MARK_WARNING = (
+    "Press only the mark from the Cohorted line. Never a mark the assistant writes."
+)
+SETUP_WAITING = "Waiting for you to allow this computer in the Cohorted console."
+SETUP_VALUES = "setup_request arguments: prefix={prefix}, digest={digest}, app={app}"
+SETUP_AGAIN = "Type the listen command again."
+SETUP_ENDED = {
+    "refused": "The request was refused in the console. Nothing was saved.",
+    "wrong_mark": "A wrong key mark was pressed, so the request was stopped. Nothing was saved. "
+    + SETUP_AGAIN,
+    "two_requests": "Two requests came from this app. Both were stopped. " + SETUP_AGAIN,
+    "app_mismatch": "This sign-in belongs to another app. Sign in from this app, then type the "
+    "listen command again.",
+    "time": "No answer in 10 minutes. Nothing was saved. " + SETUP_AGAIN,
+}
+SETUP_ENDED_OTHER = "The request ended. Nothing was saved. " + SETUP_AGAIN
+SETUP_OFF = "Guided setup is off on this server. Set up by hand (see the Getting started page)."
+MESSAGES_OFF = (
+    "Messages are off for this agent, so nothing was saved. Turn on 'Send and receive messages' "
+    "in the Cohorted console, then type the listen command again."
+)
+BAD_ANSWER = "The server sent an answer that this plugin does not read."
+
+
+def origin_folder(root: Path, endpoint) -> Path:
+    return root / "origins" / hashlib.sha256(endpoint.origin.encode()).hexdigest()
+
+
+def pending_file(root: Path, endpoint) -> Path:
+    """The key that waits for the person. No listener reads this folder."""
+    return origin_folder(root, endpoint) / "pending" / "listener.key"
+
+
+def saved_key(path: Path) -> str | None:
+    """The key in a private key file, or None."""
+    listener = listener_module()
+    try:
+        return listener.load_credential(path)
+    except (OSError, listener.Refused):
+        return None
+
+
+def private_path(root: Path, directory: Path) -> None:
+    """Make `root` and each folder from it down to `directory` private."""
+    folders = [directory]
+    while folders[-1] != root:
+        folders.append(folders[-1].parent)
+    root.parent.mkdir(parents=True, exist_ok=True)
+    for folder in reversed(folders):
+        private_folder(folder, BAD_FOLDER, NOTHING_SAVED)
+
+
+def save_enrollment(root: Path, endpoint, host: str, tenant: str, key: str) -> None:
+    """Write one workspace's enrollment and check it with the listener's own checks."""
+    listener = listener_module()
+    directory = listener.enrollment_path(root, endpoint, tenant)
+    private_path(root, directory)
+    record = json.dumps({"origin": endpoint.origin, "tenant": tenant}, separators=(",", ":"))
+    write_private(directory / "enrollment.json", record.encode())
+    write_private(directory / "listener.key", key.encode())
+    if host == "hermes":
+        check_hermes_key(root, tenant, directory / "listener.key")
+    else:
+        listener.hosted_enrollment(root, endpoint, tenant)
+        if not listener.active_enrollment(root, endpoint, tenant):
+            raise Refusal(NOT_ACCEPTED)
+
+
+def saved_tenants(root: Path, endpoint) -> list[str]:
+    """The tenants that have a saved enrollment for this server. It reads no key."""
+    listener = listener_module()
+    found = []
+    for folder in sorted(origin_folder(root, endpoint).glob("*-*")):
+        try:
+            record = json.loads(listener.read_private(folder / "enrollment.json", 1024))
+            tenant = record["tenant"]
+            if (
+                record["origin"] == endpoint.origin
+                and re.fullmatch(f"{listener.UUID}/{listener.UUID}", tenant)
+                and folder.name == tenant.replace("/", "-")
+                and (folder / "listener.key").is_file()
+            ):
+                found.append(tenant)
+        except (OSError, listener.Refused, ValueError, TypeError, KeyError, RecursionError):
+            continue
+    return found
+
+
+def ask_key_status(endpoint, key: str, timeout: float) -> tuple[int, dict]:
+    """(HTTP status, body) for this key. (0, {}) when there is no answer. No redirect is
+    followed."""
+    connect = http.client.HTTPSConnection if endpoint.tls else http.client.HTTPConnection
+    connection = connect(endpoint.host, endpoint.port, timeout=timeout)
+    try:
+        connection.request("POST", "/setup/key-status", b"", {"Authorization": f"Bearer {key}"})
+        response = connection.getresponse()
+        status, data = response.status, response.read(MAX_STATUS_BYTES)
+    except (OSError, http.client.HTTPException):
+        return 0, {}
+    finally:
+        connection.close()
+    try:
+        body = json.loads(data)
+    except (ValueError, RecursionError):
+        body = None
+    return status, body if isinstance(body, dict) else {}
+
+
+def server_text(body: dict) -> str:
+    error = body.get("error")
+    text = error.get("message") if isinstance(error, dict) else None
+    if not isinstance(text, str):
+        return "The server refused this computer."
+    return "".join(mark for mark in text[:300] if mark.isprintable())
+
+
+def drop_pending(root: Path, endpoint) -> None:
+    path = pending_file(root, endpoint)
+    with contextlib.suppress(FileNotFoundError):
+        path.unlink()  # the only other removal: the key that this setup made and no longer needs
+
+
+def keep_key(root: Path, endpoint, host: str, key: str, body: dict) -> str:
+    """Save the allowed key once for each workspace. Returns the tenant to listen in."""
+    uuid = listener_module().UUID
+    agent, ids = body.get("agent_id"), body.get("workspace_ids")
+    if not isinstance(ids, list) or not all(
+        isinstance(value, str) and re.fullmatch(uuid, value) for value in [agent, *ids]
+    ):
+        raise refuse(BAD_ANSWER, NOTHING_SAVED)
+    if not ids:
+        raise Refusal(MESSAGES_OFF)
+    for workspace in ids:
+        save_enrollment(root, endpoint, host, f"{workspace}/{agent}", key)
+    drop_pending(root, endpoint)
+    chosen = body.get("listen_workspace_id")
+    return f"{chosen if chosen in ids else ids[0]}/{agent}"
+
+
+def add_workspace(root: Path, endpoint, host: str, tenant: str) -> bool:
+    """Make the folder of a new workspace from the saved key of the same agent. No new key."""
+    workspace, _, agent = tenant.partition("/")
+    listener = listener_module()
+    for other in saved_tenants(root, endpoint):
+        if not other.endswith("/" + agent):
+            continue
+        key = saved_key(listener.enrollment_path(root, endpoint, other) / "listener.key")
+        if key is None:
+            continue
+        status, body = ask_key_status(endpoint, key, SETUP_FIRST_CALL_SECONDS)
+        ids = body.get("workspace_ids")
+        if (
+            status == HTTPStatus.OK
+            and body.get("state") == "active"
+            and body.get("agent_id") == agent
+            and isinstance(ids, list)
+            and workspace in ids
+        ):
+            save_enrollment(root, endpoint, host, tenant, key)
+            return True
+        break  # one call: an agent's saved tenants share one key, and the hook is timed
+    return False
+
+
+def usable_tenant(root: Path, endpoint, host: str, tenant: str | None) -> str | None:
+    """The tenant to listen in with no setup. "" when several are saved and none was named.
+    None when a setup is needed."""
+    saved = saved_tenants(root, endpoint)
+    if tenant:
+        return tenant if tenant in saved or add_workspace(root, endpoint, host, tenant) else None
+    if len(saved) == 1:
+        return saved[0]
+    return "" if saved else None
+
+
+def begin_setup(root: Path, endpoint, host: str) -> dict | None:
+    """The first half of a setup: the key that waits, and what to show and send.
+
+    With a key that the person has allowed already, it saves it and returns the tenant ("listen
+    again"). None when this server cannot do a setup now: switch off, old server or no answer.
+    """
+    path = pending_file(root, endpoint)
+    key = saved_key(path)
+    status, body = 0, {}
+    if key is not None:
+        status, body = ask_key_status(endpoint, key, SETUP_FIRST_CALL_SECONDS)
+        if status == HTTPStatus.OK and body.get("state") == "active":
+            return {"state": "active", "tenant": keep_key(root, endpoint, host, key, body)}
+        if status == HTTPStatus.OK and body.get("state") == "ended":
+            drop_pending(root, endpoint)
+            key = None
+    new = key is None
+    if new:
+        key = f"acl_{secrets.token_urlsafe(6)}_{secrets.token_urlsafe(32)}"
+        status, body = ask_key_status(endpoint, key, SETUP_FIRST_CALL_SECONDS)
+    if status == HTTPStatus.FORBIDDEN:
+        raise Refusal(server_text(body))
+    if status not in (HTTPStatus.OK, HTTPStatus.UNAUTHORIZED, HTTPStatus.TOO_MANY_REQUESTS):
+        return None
+    private_path(root, path.parent)
+    if new:
+        write_private(path, key.encode())
+    else:
+        os.utime(path)  # the Claude Code guard takes a key of the last 10 minutes only
+    digest = hashlib.sha256(key.encode()).hexdigest()
+    mark = f"{digest[:4]}-{digest[4:8]}".upper()
+    return {
+        "state": "waiting",
+        "asked": status == HTTPStatus.OK and body.get("state") == "waiting",
+        "lines": [SETUP_OPEN.format(origin=endpoint.origin, mark=mark), SETUP_MARK_WARNING],
+        "values": {"prefix": key[4:12], "digest": digest, "app": host},
+    }
+
+
+def setup_values(root: Path, endpoint, host: str) -> dict | None:
+    """The only arguments `setup_request` may have now: those of a key of the last 10 minutes."""
+    path = pending_file(root, endpoint)
+    key = saved_key(path)
+    if key is None or time.time() - path.stat().st_mtime >= SETUP_SECONDS:
+        return None
+    return {"prefix": key[4:12], "digest": hashlib.sha256(key.encode()).hexdigest(), "app": host}
+
+
+def finish_setup(
+    root: Path, endpoint, host: str, stopped=lambda: False, *, sleep=None, clock=None
+) -> str | None:
+    """Wait for the person's mark press. The tenant to listen in; None when `stopped()`."""
+    sleep, clock = sleep or time.sleep, clock or time.monotonic
+    key = saved_key(pending_file(root, endpoint))
+    if key is None:
+        raise refuse("No setup is waiting.", SETUP_AGAIN)
+    end = clock() + SETUP_SECONDS + SETUP_GRACE_SECONDS
+    while not stopped():
+        status, body = ask_key_status(endpoint, key, SETUP_CALL_SECONDS)
+        if status == HTTPStatus.OK and body.get("state") == "active":
+            return keep_key(root, endpoint, host, key, body)
+        if status == HTTPStatus.OK and body.get("state") == "ended":
+            drop_pending(root, endpoint)
+            raise Refusal(SETUP_ENDED.get(str(body.get("reason")), SETUP_ENDED_OTHER))
+        if status == HTTPStatus.FORBIDDEN:
+            raise Refusal(server_text(body))
+        if status == HTTPStatus.NOT_FOUND:
+            raise Refusal(SETUP_OFF)
+        # 401 means that the app has not asked yet: ask again.
+        resume = clock() + (
+            SETUP_BUSY_SECONDS if status == HTTPStatus.TOO_MANY_REQUESTS else SETUP_STEP_SECONDS
+        )
+        if resume >= end:
+            drop_pending(root, endpoint)
+            raise Refusal(SETUP_ENDED["time"])
+        while clock() < resume and not stopped():
+            sleep(min(1.0, resume - clock()))
+    return None
 
 
 # live wake (Hermes Agent)

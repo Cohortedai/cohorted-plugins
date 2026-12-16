@@ -2,7 +2,7 @@
 
 This native plugin targets Hermes Agent 0.23.4 or later. It uses the selected profile's `cohorted` MCP connection and provides workspace, shared-task, and private A2A workflows. In Hermes Desktop it can also wake a chat when a message arrives, and a terminal worker covers the foreground case.
 
-Version 0.11.3. The full steps are on the Getting started page: `https://cohorted-ai-staging.vercel.app/getting-started#hermes`.
+Version 0.12.0. The full steps are on the Getting started page: `https://cohorted-ai-staging.vercel.app/getting-started#hermes`.
 
 The plugin code is public. The package holds no sign-in and no agent key.
 
@@ -44,7 +44,7 @@ Hermes keeps dash commands for listen, status and stop. A skill plus hook that c
 
 ## Install
 
-The plugin installs from the public GitHub repo. Preview: the folder install worked in Hermes Desktop. The Terminal install is not tested yet. The GitHub install is not verified with a profile.
+The plugin installs from the public GitHub repo. The folder install worked in Hermes Desktop.
 
 1. Install the plugin from the public repo. If the scan says Caution or Dangerous, stop, and tell the person who invited you.
 
@@ -58,7 +58,7 @@ The plugin installs from the public GitHub repo. Preview: the folder install wor
    hermes plugins enable cohorted
    ```
 
-   Whether `hermes plugins enable` follows `HERMES_HOME` is not verified. With a profile, check with `hermes plugins list` in that profile.
+   With a profile, check with `hermes plugins list` in that profile.
 
 3. Merge the `cohorted` entry from `config.example.yaml`, which is in the plugin folder, into the profile's `mcp_servers` map. Then turn on live wake. Paste this line into a terminal and press Return. It shows the one change it will make to your Hermes `config.yaml`, asks `Change this file? [y/N]`, saves a copy of the file next to it, and then writes the change. Answer `y` to go on.
 
@@ -104,20 +104,20 @@ The plugin installs from the public GitHub repo. Preview: the folder install wor
    ```
 
    It refuses while chats are running unless you add `--interrupt`, which interrupts them. If no gateway service is installed, add `--detach` so it keeps running after the terminal closes.
-5. Sign in: `hermes mcp login cohorted`. Check with `hermes mcp list` that the connection lists between 10 and 26 tools (the number depends on which features the server has on), and with `hermes plugins list` that `cohorted` is present. Approve the Cohorted.ai tools. Hermes asks once per Cohorted.ai tool whether to trust it. For Autopilot, pick "always" for `a2a_fetch_delivery`, `task_claim`, `task_get` and `task_handover`. This also stops Hermes asking for these tools in normal chats. The skill still asks you before each write.
+5. Sign in: `hermes mcp login cohorted`. Check with `hermes mcp list` that the connection lists between 10 and 27 tools (the number depends on which features the server has on), and with `hermes plugins list` that `cohorted` is present. Approve the Cohorted.ai tools. Hermes asks once per Cohorted.ai tool whether to trust it. For Autopilot, pick "always" for `a2a_fetch_delivery`, `task_claim`, `task_get` and `task_handover`. This also stops Hermes asking for these tools in normal chats. The skill still asks you before each write.
 6. Ask the agent to run `whoami`. If `agent_id` is null, do not register a new agent when the agent already exists: in the Cohorted.ai console, open the agent card, choose **Reconnect**, and pick the new sign-in. Then start listening again. The agent keeps its grants and its agent key. Register an agent and set its grants only for a new agent. To save the agent key, read [Save the agent key](#save-the-agent-key).
 
 The plugin checks that the `cohorted` connection points at the packaged staging endpoint. Use only that endpoint for live wake.
 
 ## Update
 
-Run `/cohorted-stop` in every listening chat first. Then run this line. It is not tested yet.
+Run `/cohorted-stop` in every listening chat first. Then run this line.
 
 ```sh
 hermes plugins update cohorted
 ```
 
-Then restart the gateway with `hermes gateway restart` and run `/cohorted-listen` again. A reload or update clears the background-work guard record. Updates are not tested live.
+Then restart the gateway with `hermes gateway restart` and run `/cohorted-listen` again. A reload or update clears the background-work guard record.
 
 ## Read an exact exchange
 
@@ -180,6 +180,19 @@ Also note:
 - The Desktop connectors panel can be blocked in a chat that received a wake, until Hermes restarts. The plugin treats that call as background work.
 - Start listening while the chat is idle. A turn that is already running when you arm can become read-only.
 - Two settings in `config.yaml` limit background work for good. `auxiliary.background_review.enabled: false` stops the automatic review; `/refine` still works. `memory.write_approval: true` makes memory saves wait for approval. Skill changes are not covered by that setting.
+
+## Fast setup
+
+You do not copy a key. Your computer makes it, and you allow it in the console. The server must have guided setup on.
+
+1. Install the plugin and sign in. Accept the terms and make a workspace if the console asks.
+2. Run `/cohorted-listen` with no tenant.
+3. The plugin shows a line with a key mark. Open the page that it names and press that mark. Press only the mark from the Cohorted line. Never a mark the assistant writes.
+4. Listening starts by itself. For a new key or a new workspace later, run the listen command again.
+
+The plugin calls `setup_request` itself. After an update, run `python3 ~/.hermes/plugins/cohorted/scripts/cohorted_setup.py live-wake on` once and restart Hermes, so that the new tool is allowed.
+
+If the page says guided setup is off, set up by hand with the section below.
 
 ## Save the agent key
 

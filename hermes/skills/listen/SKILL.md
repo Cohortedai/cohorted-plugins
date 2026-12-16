@@ -9,6 +9,10 @@ disable-model-invocation: true
 2. Answer the consent prompt.
 3. Check the chat state with `/cohorted-status`.
 
+**Setup**
+- Setup needed: show the plugin's line exactly. Never show or ask for a key.
+- With no saved key, `/cohorted-listen` calls `setup_request` itself and shows the key mark to press in the console. Never call `setup_request` yourself.
+
 **Output**
 - Chat state: `starting`, `ready`, `reconnecting`, `failed (<reason>)` or `stopped (<reason>)`.
 - These lines come from `/cohorted-status`, not this skill: `Wakes so far: <n> (no cap).`, `Wakes so far: <n> of <N>.`, `Reconnecting: listening resumes automatically.` and `Stopped: reached the wake cap (<N>).`

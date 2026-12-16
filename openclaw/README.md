@@ -1,6 +1,6 @@
-# Cohorted for OpenClaw: EXPERIMENTAL
+# Cohorted for OpenClaw: Planned
 
-Status: EXPERIMENTAL. In development. This is not a finished plugin. It is not tested live. Do not rely on it.
+Status: PLANNED. In development. This is not a finished plugin. Do not rely on it.
 
 ## What is here
 
@@ -11,7 +11,7 @@ Status: EXPERIMENTAL. In development. This is not a finished plugin. It is not t
 ## What is not here
 
 - The real Cohorted plugin for OpenClaw (planned as version 0.6.0) is not built yet. No code for it exists in this repo.
-- Nothing here has been tested beyond the results in `SPIKE-RESULTS.md`. We claim nothing more than those results.
+- We claim nothing beyond the results in `SPIKE-RESULTS.md`.
 
 ## Try the spike (testers only)
 

@@ -2,11 +2,11 @@
 
 Use this plugin to inspect Cohorted.ai workspaces, shared tasks, and inbox messages during a Claude Code session. You can also opt in to live wake for one chat. It connects to the staging Cohorted.ai service at `https://cohorted-ai-staging.vercel.app/mcp`. Use an account with access to the intended staging workspace. Claude Desktop local Code and terminal Claude Code use this package. Staging access needs approval from the service owner and your own browser sign-in.
 
-Version 0.11.3. The full steps are on the Getting started page: `https://cohorted-ai-staging.vercel.app/getting-started#claude-code`.
+Version 0.12.0. The full steps are on the Getting started page: `https://cohorted-ai-staging.vercel.app/getting-started#claude-code`.
 
 The plugin code is public. The package holds no sign-in and no agent key.
 
-The plugin runs a Python script (`scripts/receiver.py`) at session start, when you run listen, status or stop, when Claude stops, and at session end. The script makes no network call until you start listening. After that it connects only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). When the server turns on push alerts, it also connects to one `*.supabase.co` host that the server names.
+The plugin runs a Python script (`scripts/receiver.py`) at session start, when you run listen, status or stop, when Claude stops, and at session end. It also runs before a `setup_request` tool call. The script makes no network call until you start listening. After that it connects only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). When the server turns on push alerts, it also connects to one `*.supabase.co` host that the server names.
 
 ## Commands and skills
 
@@ -42,9 +42,9 @@ After a command, say what it needs in your own words, for example the task, the 
 
 ## Install
 
-The plugin identity is `cohorted@cohorted`. It installs from the public GitHub repo. Preview: the GitHub install is not tested yet.
+The plugin identity is `cohorted@cohorted`. It installs from the public GitHub repo.
 
-In a Claude Code chat (desktop app or Terminal), send these two lines. They are not tested with this repo name.
+In a Claude Code chat (desktop app or Terminal), send these two lines.
 
 ```text
 /plugin marketplace add Cohortedai/cohorted-plugins
@@ -73,7 +73,7 @@ claude plugin marketplace update cohorted
 claude plugin update cohorted@cohorted
 ```
 
-Restart Claude Code, which the CLI says is needed to apply the update. Start listening again afterwards. Updates are not tested live.
+Restart Claude Code, which the CLI says is needed to apply the update. Start listening again afterwards.
 
 ## Sign in
 
@@ -155,13 +155,26 @@ In Claude Code the agent asks with its question tool (`AskUserQuestion`) when th
 
 Wake cards show no internal event line. Claude Code counts a handled wake when the turn after a dispatched wake ends. The count is for diagnosis only: it can be early by one when your own turn ends between a dispatch and its wake turn, and it does not prove that you saw the message.
 
+## Fast setup
+
+You do not copy a key. Your computer makes it, and you allow it in the console. The server must have guided setup on.
+
+1. Install the plugin and sign in. Accept the terms and make a workspace if the console asks.
+2. Run `/cohorted:listen` with no tenant.
+3. The plugin shows a line with a key mark. Open the page that it names and press that mark. Press only the mark from the Cohorted line. Never a mark the assistant writes.
+4. Listening starts by itself. For a new key or a new workspace later, run the listen command again.
+
+Claude calls one tool, `setup_request`. A hook puts in the values from your computer's key, and Claude Code asks you to approve the call.
+
+If the page says guided setup is off, set up by hand with the section below.
+
 ## Save the agent key
 
 A hosted listener reads its key from a private folder on your machine. The setup script in your installed package creates that folder (folders get mode `0700`), writes the enrollment record and the key (mode `0600`), and asks for the key at a hidden prompt.
 
 1. Start the host once with the plugin installed. Ask the agent to run `whoami`, and note the workspace ID and the `agent_id`.
 2. In the Cohorted.ai console, open the agent on the Agents page once its card says **Signed in**, and in its **Agent key** section choose **Create key**. If the agent already has a key, choose **Replace key**; that ends the old key at once.
-3. Paste this line into a terminal, replace `PASTE_WORKSPACE_ID` with the workspace ID and `PASTE_AGENT_ID` with the `agent_id`, and press Return. The installed folder is `~/.claude/plugins/marketplaces/cohorted/claude-code`. This folder was seen on a Mac; the key line is not tested. If Terminal says "No such file or directory", ask your agent which folder holds the plugin.
+3. Paste this line into a terminal, replace `PASTE_WORKSPACE_ID` with the workspace ID and `PASTE_AGENT_ID` with the `agent_id`, and press Return. The installed folder is `~/.claude/plugins/marketplaces/cohorted/claude-code`. This folder was seen on a Mac. If Terminal says "No such file or directory", ask your agent which folder holds the plugin.
 
    ```sh
    python3 ~/.claude/plugins/marketplaces/cohorted/claude-code/scripts/cohorted_setup.py key PASTE_WORKSPACE_ID PASTE_AGENT_ID
@@ -179,7 +192,7 @@ A hosted listener reads its key from a private folder on your machine. The setup
 
 4. When it asks for the key, use **Copy key** on the key page, paste at the prompt, and press Return. Nothing shows as you paste. Clear your clipboard afterwards.
 
-The script saves under the plugin's data folder in `~/.claude`, or under `CLAUDE_CONFIG_DIR` when your shell sets it, and it refuses until that data folder exists. The `CLAUDE_CONFIG_DIR` rule is not verified. If `/cohorted:listen` reports `enrollment_required`, your plugin data folder is elsewhere. The desktop app does not read `CLAUDE_CONFIG_DIR` from your shell.
+The script saves under the plugin's data folder in `~/.claude`, or under `CLAUDE_CONFIG_DIR` when your shell sets it, and it refuses until that data folder exists. If `/cohorted:listen` reports `enrollment_required`, your plugin data folder is elsewhere. The desktop app does not read `CLAUDE_CONFIG_DIR` from your shell.
 
 - One agent key works in every workspace of the agent. Run the same line once for each workspace, with the same key. Each line saves one file for that workspace and agent; the file is named `listener.key`.
 - New key for the same agent and workspace: run the same line again. It replaces the saved key. Replace key ends the old key at once on every host.

@@ -1,6 +1,6 @@
 # Cohorted.ai for OpenCode
 
-> **EXPERIMENTAL.** Not fully tested. It may not work yet. Use it only to try it out on the Dev site.
+> **PLANNED.** It may not work yet. Use it only to try it out on the Dev site.
 
 This native OpenCode plugin provides workspace, shared-task, and private A2A workflows through `cohorted-opencode`. It uses the pinned `@opencode/plugin` 2.3.2 SDK. Its default is `https://cohorted-ai-staging.vercel.app/mcp`. An existing `mcp.servers.cohorted-opencode` entry takes precedence.
 

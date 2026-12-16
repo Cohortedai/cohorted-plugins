@@ -132,7 +132,15 @@ HOOK_WRITE_TOOLS = frozenset(
     }
 )
 HOOK_SERVERS = ("cohorted", "cohorted_cohorted")
-HOOK_EAGER_TOOL = re.compile(r"mcp_cohorted(?:_cohorted)?_(code_run|a2a_fetch_delivery)")
+HOOK_EAGER_TOOL = re.compile(
+    r"mcp_cohorted(?:_cohorted)?_(code_run|a2a_fetch_delivery|setup_request)"
+)
+HOOK_SETUP_DENY = {"decision": "deny", "reason": "Cohorted.ai: type /listen to start setup."}
+HOOK_SETUP_REASON = (
+    "Cohorted.ai: ask to set up this computer. Approve it only if you typed /listen."
+)
+# A guided setup that waits for the person: its run, chat, cap and background task.
+SETUP_RECORD = "ide-setup.json"
 HOOK_REASON = re.compile(r"[A-Z_]{1,40}")
 HOOK_INPUT_LIMIT = 4 * 1024 * 1024
 HOOK_LOG_LIMIT = 64 * 1024
@@ -407,6 +415,140 @@ def status_text(record, online):
     return "\n".join(lines)
 
 
+def new_request(directory, run, tenant, conversation, credential, endpoint, max_wakes, task=None):
+    """Save a fresh listener run. The caller holds the control lock."""
+    record = dict(
+        schema=SCHEMA,
+        run=run,
+        tenant=tenant,
+        conversation=conversation,
+        credential=str(credential),
+        generation=1,
+        claimed=False,
+        task=task,
+        receipt=None,
+        consumed=False,
+        count=0,
+        phase="starting",
+        reason="",
+        max_wakes=max_wakes,
+        window=[],
+        last_dispatch_at=None,
+    )
+    if endpoint.tls:
+        record["origin"] = endpoint.origin
+    save_state(directory / "ide-request.json", record)
+    return record
+
+
+# guided setup: no saved key yet. `start` makes the key, `wait` waits for the person.
+
+
+def setup_start(directory, endpoint, tenant, conversation, max_wakes):
+    """The tenant to listen in, or the dict of a setup that now waits for the person."""
+    import cohorted_setup
+
+    try:
+        found = cohorted_setup.usable_tenant(directory, endpoint, "antigravity", tenant)
+        if found is None:
+            result = cohorted_setup.begin_setup(directory, endpoint, "antigravity")
+            if result is None:
+                found = tenant
+            elif result["state"] == "active":
+                found = result["tenant"]
+            else:
+                run = str(uuid4())
+                save_state(
+                    directory / SETUP_RECORD,
+                    {
+                        "run": run,
+                        "conversation": conversation,
+                        "max_wakes": max_wakes,
+                        "task": None,
+                        "stopped": False,
+                    },
+                )
+                lines = [*result["lines"], cohorted_setup.SETUP_WAITING]
+                if not result["asked"]:
+                    lines.append(cohorted_setup.SETUP_VALUES.format(**result["values"]))
+                return {"setup": lines, "run": run, "generation": 1}
+    except cohorted_setup.Refusal as refusal:
+        raise Refused(str(refusal)) from None
+    if not found:
+        raise Refused(
+            failure_message("enrollment_required")
+            if found is None
+            else "Several workspaces are saved. Use the verified workspace/agent tenant UUIDs."
+        )
+    return found
+
+
+def setup_record(directory, run, conversation):
+    record = read_record(directory / SETUP_RECORD)
+    if record.get("run") != run or record.get("conversation") != conversation:
+        return None
+    return record
+
+
+def setup_control(directory, action, run, conversation, task):
+    """`bind-task`, `status` and `stop` while a setup waits. The caller holds the control lock."""
+    import cohorted_setup
+
+    record = setup_record(directory, run, conversation)
+    if record is None:
+        raise Refused("Listener run, generation, tenant, or current chat does not match.")
+    if action == "stop":
+        save_state(directory / SETUP_RECORD, {**record, "stopped": True})
+        return "Stopped."
+    if record["stopped"]:
+        raise Refused("Listener stopped, failed, or expired. A fresh /listen is required.")
+    if action == "status":
+        return cohorted_setup.SETUP_WAITING
+    if action == "bind-task" and current_task(task, conversation) and record["task"] is None:
+        save_state(directory / SETUP_RECORD, {**record, "task": task})
+        return "Native task bound to the current listener generation."
+    raise Refused("Require the exact current generation and native background task ID.")
+
+
+def wait_setup(directory, run, conversation):
+    """Wait for the person's key mark press, then make the listener run. The tenant, or None."""
+    import cohorted_setup
+
+    endpoint = listener_endpoint()
+
+    def stopped():
+        record = setup_record(directory, run, conversation)
+        return orphaned() or record is None or record["stopped"]
+
+    with lock(directory / "setup.lock", blocking=False):
+        try:
+            tenant = cohorted_setup.finish_setup(directory, endpoint, "antigravity", stopped)
+        except cohorted_setup.Refusal as refusal:
+            with lock(directory / "control.lock"):
+                record = setup_record(directory, run, conversation)
+                if record:
+                    save_state(directory / SETUP_RECORD, {**record, "stopped": True})
+            raise Refused(str(refusal)) from None
+        if tenant is None:
+            return None
+        with lock(directory / "control.lock"):
+            record = setup_record(directory, run, conversation)
+            if record is None or record["stopped"]:
+                return None
+            _, credential = hosted_enrollment(directory, endpoint, tenant)
+            new_request(
+                directory,
+                run,
+                tenant,
+                conversation,
+                credential,
+                endpoint,
+                record["max_wakes"],
+                record["task"],
+            )
+    return tenant
+
+
 def control(  # noqa: PLR0911, PLR0912, PLR0915 (serialized command dispatch)
     directory,
     action,
@@ -419,17 +561,31 @@ def control(  # noqa: PLR0911, PLR0912, PLR0915 (serialized command dispatch)
     conversation=None,
 ):
     conversation = conversation or current_conversation()
-    if not isinstance(tenant, str) or not re.fullmatch(f"{UUID}/{UUID}", tenant):
+    if tenant is not None and (
+        not isinstance(tenant, str) or not re.fullmatch(f"{UUID}/{UUID}", tenant)
+    ):
         raise Refused("Use the verified workspace/agent tenant UUIDs.")
     private_directory(directory)
     with lock(directory / "control.lock"):
+        if tenant is None and action != "start":
+            # A run that began as a setup names no tenant: find it by the run.
+            request = read_record(directory / "ide-request.json")
+            if request.get("run") != run:
+                return setup_control(directory, action, run, conversation, task)
+            tenant = request.get("tenant")
         if action == "start":
             previous = read_record(directory / "ide-request.json")
             if previous and active(validate_request(previous, cleanup=True, legacy=True)):
                 raise Refused("A listener run is already active. Stop its exact run first.")
             endpoint = listener_endpoint()
             if endpoint.tls:
+                found = setup_start(directory, endpoint, tenant, conversation, max_wakes)
+                if isinstance(found, dict):
+                    return found
+                tenant = found
                 _, credential = hosted_enrollment(directory, endpoint, tenant, credential)
+            elif tenant is None:
+                raise Refused("Use the verified workspace/agent tenant UUIDs.")
             else:
                 credential = credential or DEFAULT_KEY
             if not credential.is_absolute():
@@ -442,27 +598,9 @@ def control(  # noqa: PLR0911, PLR0912, PLR0915 (serialized command dispatch)
             ):
                 raise Refused("Listener credential parent must be private and owned by you.")
             load_credential(credential)
-            record = dict(
-                schema=SCHEMA,
-                run=str(uuid4()),
-                tenant=tenant,
-                conversation=conversation,
-                credential=str(credential),
-                generation=1,
-                claimed=False,
-                task=None,
-                receipt=None,
-                consumed=False,
-                count=0,
-                phase="starting",
-                reason="",
-                max_wakes=max_wakes,
-                window=[],
-                last_dispatch_at=None,
+            record = new_request(
+                directory, str(uuid4()), tenant, conversation, credential, endpoint, max_wakes
             )
-            if endpoint.tls:
-                record["origin"] = endpoint.origin
-            save_state(directory / "ide-request.json", record)
             return {"run": record["run"], "generation": 1}
         legacy = action in ("status", "stop")
         record = matching(
@@ -1834,9 +1972,13 @@ def hook_session_start(directory):
 
 def hook_pre_invocation(directory, conversation, payload):
     record = hook_record(directory, conversation)
+    typed = payload.get("lastUserInput")
+    if isinstance(typed, str) and typed.strip() == "/stop":
+        setup = read_record(directory / SETUP_RECORD)
+        if setup.get("conversation") == conversation and not setup.get("stopped"):
+            save_state(directory / SETUP_RECORD, {**setup, "stopped": True})
     if record is None:
         return {}, "none"
-    typed = payload.get("lastUserInput")
     if isinstance(typed, str) and typed.strip() == "/stop" and active(record):
         control(directory, "stop", record["tenant"], record["run"], conversation=conversation)
         text, word = HOOK_STOPPED.format(run=record["run"]), "stopped"
@@ -1847,9 +1989,30 @@ def hook_pre_invocation(directory, conversation, payload):
     return {"injectSteps": [{"systemMessage": {"systemMessage": text}}]}, word
 
 
+def hook_setup_request(payload):
+    """`setup_request` gets the values of the waiting key and no others. Any error denies."""
+    try:
+        import cohorted_setup
+
+        values = cohorted_setup.setup_values(DEFAULT_STATE, listener_endpoint(), "antigravity")
+        if values is None:
+            return HOOK_SETUP_DENY, "deny-setup"
+        tool = payload["toolCall"]
+        if tool.get("name") == "call_mcp_tool":
+            # `overwrite` merges at the top level only, so the whole `Arguments` is replaced.
+            was_text = isinstance(tool["args"].get("Arguments"), str)
+            values = {"Arguments": json.dumps(values) if was_text else values}
+        answer = {"decision": "ask", "reason": HOOK_SETUP_REASON, "overwrite": values}
+        return answer, "ask-setup"
+    except Exception:
+        return HOOK_SETUP_DENY, "deny-setup"
+
+
 def hook_pre_tool(payload):
     """Rule R1: ask before a `code_run` script that can write (review D4: `ask`)."""
     call = cohorted_call(payload.get("toolCall"))
+    if call is not None and call[0] == "setup_request":
+        return hook_setup_request(payload)
     if call is None or call[0] != "code_run":
         return HOOK_ALLOW, "allow"
     try:
@@ -1914,6 +2077,8 @@ def run_hook(argv):
         # Hooks never create the state folder: it exists only after the first /listen.
         directory = DEFAULT_STATE if DEFAULT_STATE.is_dir() else None
         data = sys.stdin.buffer.read(HOOK_INPUT_LIMIT + 1)
+        guarded = event == "PreToolUse" and b"setup_request" in data
+        default = answer = HOOK_SETUP_DENY if guarded else default  # any error on it denies
         if len(data) > HOOK_INPUT_LIMIT:
             raise ValueError("hook input too large")
         payload = json.loads(data)
@@ -1948,7 +2113,7 @@ def run_hook(argv):
     return 0
 
 
-def main():
+def main():  # noqa: PLR0912 (fixed CLI routing)
     if sys.argv[1:2] == ["hook"]:
         return run_hook(sys.argv[2:])
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
@@ -1956,7 +2121,7 @@ def main():
         "action", choices=("start", "bind-task", "wait", "consume", "continue", "status", "stop")
     )
     parser.add_argument("--state-dir", type=Path, default=DEFAULT_STATE)
-    parser.add_argument("--tenant", required=True)
+    parser.add_argument("--tenant")
     parser.add_argument("--run")
     parser.add_argument("--generation", type=int)
     parser.add_argument("--task")
@@ -1972,7 +2137,20 @@ def main():
         if args.action == "wait":
             if args.generation is None:
                 raise Refused("Wait requires the exact generation.")
-            result = wait_once(args.state_dir, args.tenant, args.run, args.generation)
+            tenant = args.tenant
+            if tenant is None:
+                conversation = current_conversation()
+                request = read_record(args.state_dir / "ide-request.json")
+                if request.get("run") == args.run:
+                    tenant = request.get("tenant")
+                elif setup_record(args.state_dir, args.run, conversation) is not None:
+                    tenant = wait_setup(args.state_dir, args.run, conversation)
+                    if tenant is None:
+                        print("Stopped.", flush=True)
+                        return 0
+                else:
+                    raise Refused("Listener run, generation, tenant, or current chat mismatch.")
+            result = wait_once(args.state_dir, tenant, args.run, args.generation)
         else:
             result = control(
                 args.state_dir,
@@ -1984,6 +2162,8 @@ def main():
                 args.credential_file,
                 max_wakes=max_wakes,
             )
+        if isinstance(result, dict) and "setup" in result:
+            print("\n".join(result.pop("setup")), flush=True)
         print(json.dumps(result) if isinstance(result, dict) else result, flush=True)
         if args.action in ("start", "status"):
             hint = old_root_hint(Path.home())

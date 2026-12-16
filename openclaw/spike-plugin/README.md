@@ -1,6 +1,6 @@
 # Cohorted spike plugin (round 2), throwaway
 
-EXPERIMENTAL. For testers only. Not a finished plugin. See [../README.md](../README.md) and [../SPIKE-RESULTS.md](../SPIKE-RESULTS.md).
+PLANNED. For testers only. Not a finished plugin. See [../README.md](../README.md) and [../SPIKE-RESULTS.md](../SPIKE-RESULTS.md).
 
 Plugin id `cohorted-spike-wake`, version 0.0.3. For the spike round of the Cohorted OpenClaw plugin plan (the plan is not published). Not for release. Dev site only.
 

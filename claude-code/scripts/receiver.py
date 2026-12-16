@@ -103,6 +103,8 @@ OLD_ROOT_HINT = (
 )
 WAKE_CAP_USAGE = "Use --max-wakes with a whole number from 1 to 1000."
 LISTEN_USAGE = "Use /cohorted:listen [<tenant>] [--max-wakes <N>]."
+SETUP_TOOL = "mcp__plugin_cohorted_cohorted__setup_request"
+SETUP_DENY = "Type /cohorted:listen to start setup."
 TENANT_BUSY_TEXT = "Stop listening in your other Claude Code sessions first."
 ALREADY_CAP_TEXT = "Already listening. Stop listening first to change --max-wakes."
 RECONNECTING_TEXT = "Reconnecting: listening resumes automatically."
@@ -2641,6 +2643,183 @@ def op_stop(base: Path, sid: str, command: str | None) -> str:
     return render(LINE_STOP, [("result", "stopped"), ("discarded", discarded)])
 
 
+# ---------------------------------------------------------------- guided setup
+#
+# A listen with no saved key leaves a marker for this session. The `Stop` hook waits for the
+# person's key mark press, saves the key and then listens as usual. The store is not armed before
+# that: there is no enrollment to arm it with.
+
+
+def setup_marker(base: Path, sid: str) -> Path:
+    return base / "wake" / "setup" / f"{sid}.json"
+
+
+def read_setup(base: Path, sid: str) -> dict | None:
+    """This session's waiting setup, unless it is older than a setup may wait."""
+    try:
+        marker = read_json_bounded(setup_marker(base, sid), 4096)
+        if not isinstance(marker, dict) or not isinstance(marker.get("gen"), int):
+            return None
+        import cohorted_setup  # only a session with a marker needs it
+
+        # Longer than the wait itself, so that the waiter says "no answer" before this ends it.
+        wait = cohorted_setup.SETUP_SECONDS + cohorted_setup.SETUP_GRACE_SECONDS
+        fresh = time.time() - marker["at"] <= wait + 120
+    except (OSError, Refused, KeyError, TypeError):
+        return None
+    return marker if fresh else None
+
+
+def write_setup(base: Path, sid: str, marker: dict) -> None:
+    ensure_private_dir(base, chmod=False)
+    ensure_private_dir(base / "wake")
+    ensure_private_dir(base / "wake" / "setup")
+    write_private(setup_marker(base, sid), _encode(marker))
+
+
+def end_setup(base: Path, sid: str) -> None:
+    with contextlib.suppress(*GONE_OR_HELD):
+        remove_file(setup_marker(base, sid))
+
+
+def setup_listen(  # noqa: PLR0911 (one gate per reason to listen as before)
+    base: Path, sid: str, tokens: list[str]
+) -> int | None:
+    """A listen with no saved key starts a setup. None: listen as usual."""
+    from listener import Refused as APIRefused
+    from listener import active_enrollment, listener_endpoint, read_private
+
+    tenant, max_wakes, problem = parse_listen_args(tokens)
+    if problem is not None:
+        return None
+    try:
+        endpoint = listener_endpoint()
+        if not endpoint.tls or _armed_session_exists(base):
+            return None
+        root = base / STATE_ROOT
+        current = tenant
+        if current is None:
+            with contextlib.suppress(OSError, ValueError, APIRefused):
+                current = read_private(base / "wake" / "listener.tenant", 80).decode().strip()
+        if current and active_enrollment(root, endpoint, current):
+            return None
+    except (APIRefused, Refused, OSError, ValueError):
+        return None  # the usual listen shows its own fixed reason
+    import cohorted_setup
+
+    try:
+        found = cohorted_setup.usable_tenant(root, endpoint, "claude-code", tenant)
+        if found is None:
+            result = cohorted_setup.begin_setup(root, endpoint, "claude-code")
+            if result is None:
+                return None
+            if result["state"] == "waiting":
+                marker = read_setup(base, sid)
+                write_setup(
+                    base,
+                    sid,
+                    {
+                        "at": time.time(),
+                        "gen": marker["gen"] + 1 if marker else 0,
+                        "max_wakes": max_wakes,
+                    },
+                )
+                context = [render(LINE_LISTEN, [("result", "setup")])]
+                if not result["asked"]:
+                    values = cohorted_setup.SETUP_VALUES.format(**result["values"])
+                    context.append(f"Call {SETUP_TOOL} once. {values}")
+                context.append("Show these lines to the user exactly, then stop:")
+                context += result["lines"]
+                sys.stdout.write(expansion_output("\n".join(context), " ".join(result["lines"])))
+                return 0
+            found = result["tenant"]
+        refusal = set_listen_tenant(base, found) if found else None
+    except cohorted_setup.Refusal as stopped:
+        refusal = f"{render(LINE_LISTEN, [('result', 'refused'), ('reason', 'setup')])}\n{stopped}"
+    except (APIRefused, Refused, OSError, ValueError):
+        return None  # the usual listen shows its own fixed reason
+    if refusal is None:
+        return None
+    sys.stdout.write(expansion_output(refusal))
+    return 0
+
+
+def hook_setup(base: Path, sid: str, marker: dict, payload: dict) -> int:
+    """The `Stop` waiter of a setup. Exit 2 wakes the model with a fixed failure text."""
+    import cohorted_setup
+    from listener import listener_endpoint
+
+    gen = marker["gen"] + 1
+    write_setup(base, sid, {**marker, "gen": gen})
+    host = host_pid()
+
+    def stopped() -> bool:
+        current = read_setup(base, sid)
+        return bool(
+            _STOP_SIGNALS["seen"]
+            or orphaned()
+            or not pid_alive(host)
+            or disabled(base)
+            or current is None
+            or current["gen"] != gen
+        )
+
+    def refused(text: object) -> int:
+        end_setup(base, sid)
+        notice = f"{MARKER_FAILURE}\n{text}\n".encode()
+        return 2 if emit_wake(sys.stderr, notice) else 0
+
+    previous = _install_stop_signals()
+    try:
+        tenant = cohorted_setup.finish_setup(
+            base / STATE_ROOT, listener_endpoint(), "claude-code", stopped
+        )
+    except cohorted_setup.Refusal as refusal:
+        return refused(refusal)
+    finally:
+        _restore_signals(previous)
+    if tenant is None:
+        return 0
+    end_setup(base, sid)
+    refusal_text = set_listen_tenant(base, tenant)
+    if refusal_text is not None:
+        return refused(refusal_text)
+    control_wake = base / "wake"
+    scope = resolve_base(base)
+    cap = marker.get("max_wakes")
+    tokens = [] if cap is None else ["--max-wakes", str(cap)]
+    host_facts = host_info(payload.get("cwd"))
+    op_listen(scope, sid, tokens, host_facts, None, control_wake=control_wake)
+    store = existing_store(scope, sid, control_wake)
+    return 0 if store is None else hook_stop(store, "Stop", payload)
+
+
+def run_guard() -> int:
+    """PreToolUse of `setup_request` only: the values of the waiting key, or deny.
+
+    It replaces the whole input, so the model and peer text choose nothing. Any error denies.
+    """
+    answer: dict = {"permissionDecision": "deny", "permissionDecisionReason": SETUP_DENY}
+    try:
+        import cohorted_setup
+        from listener import listener_endpoint
+
+        read_payload()
+        base = resolve_data_base(None)
+        if base is not None and not disabled(base):
+            values = cohorted_setup.setup_values(
+                base / STATE_ROOT, listener_endpoint(), "claude-code"
+            )
+            if values is not None:
+                # "ask", not "allow": the person still approves the call.
+                answer = {"permissionDecision": "ask", "updatedInput": values}
+    except Exception:
+        answer = {"permissionDecision": "deny", "permissionDecisionReason": SETUP_DENY}
+    output = {"hookSpecificOutput": {"hookEventName": "PreToolUse", **answer}}
+    sys.stdout.write(json.dumps(output, separators=(",", ":")) + "\n")
+    return 0
+
+
 # ---------------------------------------------------------------- hook entry point
 
 
@@ -2703,10 +2882,12 @@ def resolve_operation(payload: dict) -> str | None:
     return None
 
 
-def expansion_output(text: str) -> str:
-    payload = {
+def expansion_output(text: str, shown: str | None = None) -> str:
+    payload: dict = {
         "hookSpecificOutput": {"hookEventName": "UserPromptExpansion", "additionalContext": text}
     }
+    if shown is not None:  # the line for the person, not only for the model
+        payload["systemMessage"] = shown
     return json.dumps(payload, separators=(",", ":")) + "\n"
 
 
@@ -2724,8 +2905,16 @@ def hook_expansion(payload: dict, base: Path, sid: str, control_wake: Path) -> i
         )
     elif operation == "status":
         text = op_status(base, sid, command, control_wake=control_wake)
+        if read_setup(control_wake.parent, sid) is not None:
+            import cohorted_setup
+
+            text = f"{text}\n{cohorted_setup.SETUP_WAITING}"
     else:
+        waiting = read_setup(control_wake.parent, sid)
+        end_setup(control_wake.parent, sid)
         text = op_stop(base, sid, command)
+        if waiting is not None:
+            text = render(LINE_STOP, [("result", "stopped"), ("discarded", 0)])
     if operation in {"listen", "status"}:
         hint = old_root_hint(control_wake.parent)
         if hint is not None:
@@ -3042,7 +3231,7 @@ def _store_event(store: SessionStore, event: object, payload: dict) -> int:
     return 0
 
 
-def run_hook() -> int:  # noqa: PLR0911 (bounded hook dispatch)
+def run_hook() -> int:  # noqa: PLR0911, PLR0912 (bounded hook dispatch)
     payload = read_payload()
     if payload is None:
         return 0
@@ -3053,9 +3242,16 @@ def run_hook() -> int:  # noqa: PLR0911 (bounded hook dispatch)
     if data_base is None or disabled(data_base):
         return 0
     event = payload.get("hook_event_name")
+    if event == "SessionEnd":
+        end_setup(data_base, sid)
+    elif event == "Stop" and (marker := read_setup(data_base, sid)) is not None:
+        return hook_setup(data_base, sid, marker, payload)
     if event == "UserPromptExpansion" and resolve_operation(payload) == "listen":
         raw_args = payload.get("command_args")
         tokens = raw_args.split() if isinstance(raw_args, str) else []
+        handled = setup_listen(data_base, sid, tokens)
+        if handled is not None:
+            return handled
         tenant, _max_wakes, problem = parse_listen_args(tokens)
         refusal = listen_refusal("usage", problem) if problem is not None else None
         if refusal is None and tenant is not None:
@@ -3223,6 +3419,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_hook()
         except Exception:
             return 0
+    if args_list[:1] == ["guard"]:
+        return run_guard()
     parser = build_parser()
     args = parser.parse_args(args_list)
     try:

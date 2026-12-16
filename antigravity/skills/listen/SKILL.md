@@ -5,13 +5,13 @@ description: Start opt-in live Cohorted.ai wakes in this Antigravity chat.
 
 **Use when**
 - Use only for the user's explicit request to listen in this chat. That request authorizes exact read-only delivery redemption and continuation for one listening run on the signed-in `cohorted_cohorted` connection.
-- Call `whoami` and workspace tools on that connection to verify the tenant and messaging grant.
+- With a tenant from the user, call `whoami` and workspace tools on that connection to verify it and the messaging grant. With no tenant, skip this check: `start` finds the saved one or starts setup.
 
 **Inputs**
-- `/listen <tenant> [--max-wakes <N>]`: `<tenant>` is `WORKSPACE_UUID/AGENT_UUID`.
+- `/listen [<tenant>] [--max-wakes <N>]`: `<tenant>` is `WORKSPACE_UUID/AGENT_UUID`.
 - `--max-wakes <N>`: optional, from the user only, a whole number from 1 to 1000; listening stops after the Nth wake. Without it there is no cap.
 - `ANTIGRAVITY_CONVERSATION_ID`: the current IDE must supply it to its native command environment; the Python controller validates it. Never set it yourself.
-- Listener credential: the user enrolls one for this agent, workspace, and origin. Loopback uses `~/.gemini/cohorted-listener-state/listener.key`.
+- Listener credential: setup makes one, or the user enrolls one by hand, for this agent, workspace, and origin. Loopback uses `~/.gemini/cohorted-listener-state/listener.key`.
 - An HTTPS install uses its own origin and tenant enrollment under that state root. The key must be user-owned with mode `0600`.
 - `RUN_UUID` and `GENERATION`: from the start command output. Keep them in this chat's trusted tool context.
 - `NATIVE_TASK_ID`: comes only from this launch's real `run_command` result.
@@ -41,6 +41,11 @@ python3 /absolute/plugin/scripts/receiver.py bind-task --tenant WORKSPACE_UUID/A
 - Pass the complete `<current conversation UUID>/task-<decimal index>` string verbatim, including its slash.
 - The controller checks that the prefix belongs to the current chat. Never invent an ID.
 4. End the turn after launch and binding. Say startup is pending; a spawned command does not prove lease readiness.
+
+**Setup**
+- Setup needed: show the plugin's line exactly. Never show or ask for a key.
+- When `start` prints a `setup_request arguments:` line, call the `setup_request` tool on `cohorted_cohorted` once with exactly those values. Then do steps 2 and 3 as usual, with no `--tenant` in any `receiver.py` command of this run. `wait` waits for the user to press the key mark in the console, then listens.
+- If `setup_request` is not in your tool list, or its call fails, stop the run, say so and point to "Set up by hand" on the Getting started page.
 
 **Sandbox**
 - Run every `receiver.py` command of this skill through native `run_command` with `BypassSandbox=true` on the first try, when the tool has that option. Do not try it in the sandbox first.

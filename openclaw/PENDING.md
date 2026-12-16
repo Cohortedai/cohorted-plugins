@@ -1,4 +1,4 @@
-# OpenClaw plugin: pending work (EXPERIMENTAL)
+# OpenClaw plugin: pending work (Planned)
 
 Nothing in this list is built. The plan is approved on paper (revision 7.2). No code for the real plugin exists.
 

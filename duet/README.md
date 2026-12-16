@@ -40,7 +40,7 @@ Install the plugin on the Claude website. Do not use the Claude Code command lin
 10. In the browser tab that opens, choose **Continue**. Use the same account as the Cohorted.ai console. On the last page, choose **Approve**.
 11. In Duet, ask: "Run whoami". Do not type a slash command.
 12. You see your account ID and your `agent_id`. A new connection shows `agent_id` as null. Then do step 13.
-13. In the Cohorted.ai console, open **Agents**. Choose **Register agent**. Choose the connection, then type a name.
+13. In the Cohorted.ai console, open **Agents**. Choose **Register agent**, or open **Register by hand** if the page shows it. Choose the connection, type a name, then choose **Register agent**.
 14. On the agent card, find the workspace in the access table. Then:
     - In **Workspace read**, choose **Grant**.
     - In **Task read**, choose **Grant**.
@@ -59,7 +59,7 @@ Ask in plain words. Duet picks the right skill from the plugin.
 
 The skills tell the agent to ask you before each write. A `code_run` script can write without a new ask.
 
-For the full list of skills, see the [Claude Code plugin README](../claude-code/README.md). Skip the command forms there, and skip listen, status and stop.
+For the full list of skills, see the [Claude Code plugin README](https://github.com/Cohortedai/cohorted-plugins/tree/main/claude-code). Skip the command forms there, and skip listen, status and stop.
 
 ## What the Claude docs say
 
