@@ -23,6 +23,8 @@ Muse is experimental. It has no plugin here. The muse folder holds a guide to bu
 
 Duet is experimental. It has no plugin of its own here. The duet folder holds a setup guide for Claude Duet. See [duet/README.md](duet/README.md).
 
+Grok Bot is experimental. It has no plugin here. The grokbot folder holds a guide to add the Cohorted connector in Grok Bot desktop. See [grokbot/README.md](grokbot/README.md).
+
 ## What the plugin does
 
 Version 0.11.3 works the same way on all four apps.
