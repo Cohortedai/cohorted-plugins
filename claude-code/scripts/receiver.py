@@ -2233,6 +2233,28 @@ def resolve_data_base(arg: str | None) -> Path | None:
     return Path(raw) if os.path.isabs(raw) else None
 
 
+def key_root(base: Path, endpoint, tenant: str | None) -> Path:
+    """The state folder to use for `tenant` with the data folder `base`.
+
+    The key line may have saved the key under the data folder of the other way of installing.
+    Own folder first; else the other one if it has this tenant, this agent or any saved key.
+    The key, lease and replay state of a tenant all stay in the folder chosen here.
+    """
+    import cohorted_setup
+
+    def rank(root: Path) -> int:
+        saved = cohorted_setup.saved_tenants(root, endpoint)
+        if tenant in saved:
+            return 3
+        agent = tenant.partition("/")[2] if tenant else None
+        if agent and any(item.endswith(f"/{agent}") for item in saved):
+            return 2
+        return 1 if saved else 0
+
+    roots = cohorted_setup.claude_roots(base)
+    return roots[0] if len(roots) == 1 else max(roots, key=rank)  # a tie keeps the own folder
+
+
 def resolve_base(base: Path) -> Path:
     from listener import ListenerFailure, hosted_enrollment, listener_endpoint, read_private
     from listener import Refused as APIRefused
@@ -2244,7 +2266,7 @@ def resolve_base(base: Path) -> Path:
                 tenant = read_private(base / "wake" / "listener.tenant", 80).decode().strip()
             except (OSError, ValueError, APIRefused):
                 raise ListenerFailure("tenant_config") from None
-            base, _ = hosted_enrollment(base / STATE_ROOT, endpoint, tenant)
+            base, _ = hosted_enrollment(key_root(base, endpoint, tenant), endpoint, tenant)
         return base
     except ListenerFailure as error:
         raise Refused(error.reason) from None
@@ -2353,7 +2375,12 @@ def control_scope(base: Path, sid: str) -> Path:
         rf"[a-f0-9]{{64}}/{UUID}-{UUID}", selected
     ):
         raise Refused("bad_scope")
-    root = base / STATE_ROOT
+    import cohorted_setup
+
+    # The folder that holds this session's state, so that status and stop use what listen used.
+    roots = cohorted_setup.claude_roots(base)
+    state = Path("origins", selected, "wake", "sessions", sid)
+    root = next((each for each in roots if (each / state).is_dir()), roots[0])
     scope = root / "origins" / selected
     try:
         require_private_directories(root, root / "origins", scope.parent, scope)
@@ -2377,8 +2404,7 @@ def record_scope(store: SessionStore) -> None:
                 pointer.unlink()
         return
     ensure_private_dir(scopes)
-    selected = scope.relative_to(base / STATE_ROOT / "origins")
-    write_private(pointer, _encode(selected.as_posix()))
+    write_private(pointer, _encode(f"{scope.parent.name}/{scope.name}"))
 
 
 def forget_reclaimed_scope(store: SessionStore, path: Path) -> None:
@@ -2408,7 +2434,7 @@ def active_scope(store: SessionStore, st: dict) -> bool:
             live.get("origin") == endpoint.origin
             and resolve_base(base) == scope
             and control_scope(base, store.sid) == scope
-            and active_enrollment(base / STATE_ROOT, endpoint, live["tenant"])
+            and active_enrollment(scope.parents[2], endpoint, live["tenant"])
         )
     except (APIRefused, Refused, OSError):
         return False
@@ -2478,6 +2504,11 @@ def _armed_session_exists(base: Path) -> bool:
     origins = base / STATE_ROOT / "origins"
     if origins.is_dir() and not is_link(origins):
         paths.extend(origins.glob("*/*/wake/sessions/*/state.json"))
+    # This data folder's sessions that keep their state under the other install's folder.
+    for pointer in (base / "wake" / "scopes").glob("*.json"):
+        with contextlib.suppress(OSError, Refused):
+            scope = control_scope(base, pointer.stem)
+            paths.append(scope / "wake" / "sessions" / pointer.stem / "state.json")
     for path in paths:
         try:
             state = read_json_bounded(path, STATE_MAX_BYTES)
@@ -2511,7 +2542,7 @@ def set_listen_tenant(base: Path, tenant: str) -> str | None:
         endpoint = listener_endpoint()
     except APIRefused:
         return render_failure(LINE_LISTEN, [("result", "refused")], "tenant_config")
-    if endpoint.tls and not active_enrollment(base / STATE_ROOT, endpoint, tenant):
+    if endpoint.tls and not active_enrollment(key_root(base, endpoint, tenant), endpoint, tenant):
         return render_failure(LINE_LISTEN, [("result", "refused")], "enrollment_required")
     base.mkdir(parents=True, exist_ok=True)
     ensure_private_dir(base, chmod=False)
@@ -2696,11 +2727,11 @@ def setup_listen(  # noqa: PLR0911 (one gate per reason to listen as before)
         endpoint = listener_endpoint()
         if not endpoint.tls or _armed_session_exists(base):
             return None
-        root = base / STATE_ROOT
         current = tenant
         if current is None:
             with contextlib.suppress(OSError, ValueError, APIRefused):
                 current = read_private(base / "wake" / "listener.tenant", 80).decode().strip()
+        root = key_root(base, endpoint, current)
         if current and active_enrollment(root, endpoint, current):
             return None
     except (APIRefused, Refused, OSError, ValueError):
@@ -2710,7 +2741,7 @@ def setup_listen(  # noqa: PLR0911 (one gate per reason to listen as before)
     try:
         found = cohorted_setup.usable_tenant(root, endpoint, "claude-code", tenant)
         if found is None:
-            result = cohorted_setup.begin_setup(root, endpoint, "claude-code")
+            result = cohorted_setup.begin_setup(base / STATE_ROOT, endpoint, "claude-code")
             if result is None:
                 return None
             if result["state"] == "waiting":
@@ -2728,7 +2759,10 @@ def setup_listen(  # noqa: PLR0911 (one gate per reason to listen as before)
                 if not result["asked"]:
                     values = cohorted_setup.SETUP_VALUES.format(**result["values"])
                     context.append(f"Call {SETUP_TOOL} once. {values}")
-                context.append("Show these lines to the user exactly, then stop:")
+                context.append(
+                    "Write no text before your tool calls. "
+                    "Then show these lines to the user once, exactly, as your last message:"
+                )
                 context += result["lines"]
                 sys.stdout.write(expansion_output("\n".join(context), " ".join(result["lines"])))
                 return 0

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.12.1
+
+- Claude Code: the key line now works for a plugin that was added through the Claude app.
+- Setup: if the `setup_request` tool is missing, the agent now says to quit the app fully and open it again.
+- Setup: fewer doubled replies. This lowers the chance and does not remove it.
+- A rejected key now says that the saved key may belong to another agent.
+- Hermes Agent: when the Start listening question gets no answer, the message now says so and says what to do.
+- Hermes Agent: fast setup now finishes. Run `/cohorted-listen`, then allow the one `setup_request` call on the approval card. The plugin allows only that call, once.
+- Hermes Agent: a blocked `setup_request` call now says to run `/cohorted-listen` again.
+- Codex: questions no longer vanish when the reply ends. You now get the choices as a numbered list in the chat. Type the number or the choice name.
+- No change to task access. An old handover message stays readable until it expires.
+
 ## 0.12.0
 
 - Fast setup: your computer makes the agent key and keeps it. Run the listen command, then press the key mark that the plugin shows on the console page. No key to copy. The server must have guided setup on.

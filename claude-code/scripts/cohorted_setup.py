@@ -527,6 +527,19 @@ def listener_module():
     return listener
 
 
+# Claude Code's data folder for this plugin: the first for a marketplace install, the second for a
+# plugin added through the Claude account. The first is the one the key line prefers.
+CLAUDE_DATA = ("cohorted-cohorted", "cohorted-inline")
+
+
+def claude_roots(data: Path) -> list[Path]:
+    """The listener state folder under `data`, then that of the other way of installing."""
+    names = [data.name]
+    if data.name in CLAUDE_DATA:
+        names += [name for name in CLAUDE_DATA if name != data.name]
+    return [data.parent / name / "cohorted-listener-state" for name in names]
+
+
 def state_root(host: str, hermes_option: str | None = None) -> Path:
     """The host's listener state folder. Its parent must already exist."""
     home = home_folder()
@@ -537,7 +550,8 @@ def state_root(host: str, hermes_option: str | None = None) -> Path:
         base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude")
         if not base.is_absolute():
             raise refuse(BAD_CONFIG_DIR, NOTHING_SAVED)
-        data = base / "plugins" / "data" / "cohorted-cohorted"
+        folders = [base / "plugins" / "data" / name for name in CLAUDE_DATA]
+        data = next((folder for folder in folders if folder.is_dir()), folders[0])
         missing = NO_CLAUDE_DATA
     else:
         data = home / {"codex": ".codex", "antigravity": ".gemini"}[host]
@@ -625,9 +639,15 @@ def save_key(workspace: str, agent: str, host: str, hermes_option: str | None) -
     endpoint = listener_server(host)
     tenant = f"{workspace}/{agent}"
     directory = listener.enrollment_path(root, endpoint, tenant)
-    folders = (root, root / "origins", directory.parent, directory)
-    for folder in folders:
-        own_folder_or_absent(folder, BAD_FOLDER, NOTHING_SAVED)
+    roots = [root]
+    if host == "claude-code":
+        # The other install's folder would keep the old key of this tenant: replace that one too.
+        others = claude_roots(root.parent)[1:]
+        roots += [other for other in others if tenant in saved_tenants(other, endpoint)]
+    for each in roots:
+        directory = listener.enrollment_path(each, endpoint, tenant)
+        for folder in (each, each / "origins", directory.parent, directory):
+            own_folder_or_absent(folder, BAD_FOLDER, NOTHING_SAVED)
     if not sys.stdin.isatty():
         message = f"{NO_TERMINAL} {NO_TERMINAL_WINDOWS}" if WINDOWS else NO_TERMINAL
         raise refuse(message, NOTHING_SAVED)
@@ -636,7 +656,8 @@ def save_key(workspace: str, agent: str, host: str, hermes_option: str | None) -
         raise refuse(BAD_KEY, NOTHING_SAVED)
 
     os.umask(0o077)
-    save_enrollment(root, endpoint, host, tenant, value)
+    for each in roots:
+        save_enrollment(each, endpoint, host, tenant, value)
 
     print(f"Saved for {tenant}. Now listen with that tenant.")
     print(f"This key works only for agent {agent}. In the chat, whoami must show this agent_id.")

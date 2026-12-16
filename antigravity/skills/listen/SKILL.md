@@ -45,7 +45,8 @@ python3 /absolute/plugin/scripts/receiver.py bind-task --tenant WORKSPACE_UUID/A
 **Setup**
 - Setup needed: show the plugin's line exactly. Never show or ask for a key.
 - When `start` prints a `setup_request arguments:` line, call the `setup_request` tool on `cohorted_cohorted` once with exactly those values. Then do steps 2 and 3 as usual, with no `--tenant` in any `receiver.py` command of this run. `wait` waits for the user to press the key mark in the console, then listens.
-- If `setup_request` is not in your tool list, or its call fails, stop the run, say so and point to "Set up by hand" on the Getting started page.
+- Write each reply once, after your last tool call.
+- If `setup_request` is not in your tool list, or its call fails, stop the run and say so. Tell the user to quit Antigravity fully, open it again, then run `/listen` again; if that does not help, point to "Set up by hand" on the Getting started page.
 
 **Sandbox**
 - Run every `receiver.py` command of this skill through native `run_command` with `BypassSandbox=true` on the first try, when the tool has that option. Do not try it in the sandbox first.

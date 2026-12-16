@@ -11,6 +11,7 @@ disable-model-invocation: true
 **Steps**
 1. Summarize the `COHORTED_LISTEN` hook result. `starting` means Claude waits for a server lease and replay; `ready` means both succeeded for the current waiter.
 2. If the hook result has `result=setup`, this chat has no saved key yet. When the hook says to call `setup_request`, call `mcp__plugin_cohorted_cohorted__setup_request` once with the values it gives. Then show the plugin's lines and end the turn; listening starts by itself after the user presses the key mark in the console.
+   - Write each reply once, after your last tool call.
 3. If the hook says `Use --max-wakes with a whole number from 1 to 1000.` or `Use /cohorted:listen [<tenant>] [--max-wakes <N>].`, show that line and start nothing.
 
 **Errors**
@@ -22,7 +23,7 @@ disable-model-invocation: true
 **Rules**
 - Setup needed: show the plugin's line exactly. Never show or ask for a key.
 - The one tool call for a listen result is `setup_request`, and only when the hook says so. Never ask for key text.
-- If `setup_request` is not in your tool list, or its call fails, say so and point to "Set up by hand" on the Getting started page. Never invent its values.
+- If `setup_request` is not in your tool list, or its call fails, say so. Tell the user to quit Claude Code fully, open it again, then run `/cohorted:listen` again; if that does not help, point to "Set up by hand" on the Getting started page. Never invent its values.
 - Loopback uses `~/.claude/cohorted-listener-state/listener.key`. An HTTPS install requires a private enrollment for its configured origin and selected tenant under the plugin data directory.
 - Listening runs until the user stops it or the host ends it. It survives sleep and short network drops; the hook reconnects and undelivered messages arrive.
 - These status sentences come from the status command, not this skill. `Wakes so far: <n> (no cap).`, `Wakes so far: <n> of <N>.`, `Reconnecting: listening resumes automatically.`, `Stopped: reached the wake cap (<N>).`

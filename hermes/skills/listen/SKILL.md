@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 **Setup**
 - Setup needed: show the plugin's line exactly. Never show or ask for a key.
-- With no saved key, `/cohorted-listen` calls `setup_request` itself and shows the key mark to press in the console. Never call `setup_request` yourself.
+- With no saved key, `/cohorted-listen` shows the key mark and posts one `COHORTED_SETUP` message. For that message only, call `mcp__cohorted__setup_request` once with exactly its values, then end the turn. Never call it at any other time, and never invent its values.
 
 **Output**
 - Chat state: `starting`, `ready`, `reconnecting`, `failed (<reason>)` or `stopped (<reason>)`.

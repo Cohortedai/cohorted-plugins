@@ -55,7 +55,9 @@ FAILURE_MESSAGES = {
     "key_malformed": "Listener key has an invalid format. Save the issued credential by itself.",
     "credential_rejected": (
         "Cohorted.ai rejected the listener credential for this workspace and agent. "
-        "Check its enrollment and replace the key if needed."
+        "Check its enrollment and replace the key if needed. "
+        "The saved key may belong to another agent. "
+        "Make a new key on this agent's card and save it with this agent ID."
     ),
     "tenant_config": "Listener workspace and agent are missing or invalid. Check the tenant file.",
     "access_denied": (

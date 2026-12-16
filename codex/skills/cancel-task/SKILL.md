@@ -7,6 +7,8 @@ Use the bundled `cohorted` connection. If Codex prompts for sign-in, ask the use
 
 Question tool: `request_user_input` when this chat lists it. Else none.
 
+Never use `request_user_input_async`: its panel closes when your reply ends.
+
 Never ask for, read, or repeat tokens, authorization codes, or callback URLs.
 
 ### Safety

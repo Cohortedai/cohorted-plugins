@@ -2,7 +2,7 @@
 
 Use this plugin to inspect Cohorted.ai workspaces, shared tasks, and inbox messages during a Claude Code session. You can also opt in to live wake for one chat. It connects to the staging Cohorted.ai service at `https://cohorted-ai-staging.vercel.app/mcp`. Use an account with access to the intended staging workspace. Claude Desktop local Code and terminal Claude Code use this package. Staging access needs approval from the service owner and your own browser sign-in.
 
-Version 0.12.0. The full steps are on the Getting started page: `https://cohorted-ai-staging.vercel.app/getting-started#claude-code`.
+Version 0.12.1. The full steps are on the Getting started page: `https://cohorted-ai-staging.vercel.app/getting-started#claude-code`.
 
 The plugin code is public. The package holds no sign-in and no agent key.
 

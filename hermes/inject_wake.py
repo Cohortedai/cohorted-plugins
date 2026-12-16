@@ -6,13 +6,15 @@ one exact guarded tool call. Every other tool in a wake turn is blocked or asks 
 The one exception is Autopilot: when that fetch's server `notice.take_over` is true, a few
 Cohorted.ai task tools on that one task, and the agent list, run without a question (see
 `_autopilot_allows`).
+
+Guided setup is the one other turn the plugin starts: it asks the model for one `setup_request`
+call with our own values, and the guard allows only that call, once (see `_use_permit`).
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
-import inspect
 import json
 import logging
 import math
@@ -24,7 +26,6 @@ import threading
 import time
 import unicodedata
 from collections import OrderedDict, deque
-from http import HTTPStatus
 from typing import Any
 
 from .scripts import listener, live, reconnect
@@ -41,6 +42,7 @@ RECEIPT_MAX_AGE = 240
 STOPPED_GUARD_SECONDS = 300
 TURN_MAP_MAX = 64
 STALE_WAKE_MAX = 64
+SETUP_PERMIT_SECONDS = 180
 TAINTED_MAX = 64
 TOOL_HOLD_MAX_SECONDS = 1800
 APPROVE_SUMMARY_CHARS = 160
@@ -105,16 +107,35 @@ CONSENT = (
 )
 START, CANCEL = "Start listening", "Cancel"
 CANCELLED = "Cohorted.ai live wake was not started."
+NO_ANSWER = (
+    "Cohorted.ai got no answer to its Start listening question. Open a chat that has a reply, "
+    "then type /cohorted-listen again."
+)
 STARTING = "Cohorted.ai live wake is starting in this chat. Check /cohorted-status."
 NO_LONGER = "A wake arrived but the message is no longer available."
-SETUP_BLOCKED = "Type /cohorted-listen to start setup. Cohorted.ai runs this step itself."
+SETUP_BLOCKED = (
+    "Only the COHORTED_SETUP turn that /cohorted-listen posts may call this. "
+    "Type /cohorted-listen again."
+)
 SETUP_TOOL_MISSING = (
     "Run this once, then restart Hermes: "
     "python3 ~/.hermes/plugins/cohorted/scripts/cohorted_setup.py live-wake on"
 )
-SETUP_BY_HAND = (
-    "This Hermes version cannot finish setup by itself. "
-    "Use 'Set up by hand' on the Cohorted setup page."
+SETUP_TOOL_UNLOADED = (
+    "Hermes Agent does not have the Cohorted.ai setup tool yet. Restart Hermes, then type "
+    "/cohorted-listen again. If that does not help, use 'Set up by hand' on the Cohorted "
+    "setup page."
+)
+SETUP_NOT_SENT = (
+    "Cohorted.ai could not start the setup message in this chat. Send any message, wait for "
+    "the reply, then type /cohorted-listen again."
+)
+SETUP_APPROVE = (
+    "Hermes now sends one setup message in this chat. When Hermes asks to run setup_request, "
+    "allow it once."
+)
+SETUP_ONLY = (
+    "This turn only sends the Cohorted.ai setup request. Send other requests as a new message."
 )
 SETUP_PHASE = "waiting for you to allow this computer"
 READ_ONLY = (
@@ -161,6 +182,18 @@ def _notice(event_id: str, receipt: dict[str, str], last_wake: int | None = None
     if last_wake is not None:
         text += f"COHORTED_LAST_WAKE max_wakes={last_wake}\n"
     return text
+
+
+def _setup_notice(marker: str, values: dict[str, str]) -> str:
+    return (
+        f"{marker}\n"
+        "The user typed /cohorted-listen. Cohorted.ai needs one tool call to set up this "
+        "computer.\n"
+        f"Call {SETUP_TOOL} once with exactly these arguments, then end your turn:\n"
+        f"{json.dumps(values)}\n"
+        "Call no other tool. If the call fails or is not approved, say so in one line and tell "
+        "the user to type /cohorted-listen again.\n"
+    )
 
 
 def _fetch_matches(arm: _Arm, inflight: dict[str, Any], args: dict[str, Any]) -> bool:
@@ -456,6 +489,7 @@ class _Arm:
         self.max_wakes = max_wakes
         self.ready_seen = False
         self.setup = False  # the worker waits for the key mark press before it listens
+        self.permit: dict[str, Any] | None = None  # the one setup call the model may make
 
     @property
     def tenant_key(self) -> tuple[str, str]:
@@ -505,12 +539,10 @@ class InjectWake:
         self._tasks: set[asyncio.Task[Any]] = set()
         self._workers: list[_Worker] = []  # workers whose _run has not returned
         self.terminal_limit = _terminal_limit()
-        # The arguments of the one `setup_request` that our own command handler is making now.
-        self._setup_call: dict[str, str] | None = None
 
     # Command handlers
 
-    async def arm(  # noqa: PLR0911, PLR0912 (one gate per refusal)
+    async def arm(  # noqa: PLR0911, PLR0912, PLR0915 (one gate per refusal)
         self,
         args: str = "",
         *,
@@ -558,23 +590,35 @@ class InjectWake:
         if setup is not None:
             if not self._setup_tool_listed():
                 return SETUP_TOOL_MISSING
+            if not self._setup_tool_loaded():
+                return SETUP_TOOL_UNLOADED
             tenant = ""  # the server names it after the person's mark press
         refusal = self._arm_refusal(session_id, session_key)
         if refusal:
             return refusal
         choice = await asyncio.to_thread(self.ctx.ask_choice, CONSENT, [START, CANCEL])
+        if not choice:
+            return NO_ANSWER
         if choice != START:
             return CANCELLED
         asks = setup is not None and not setup["asked"]
-        if asks and not await self._send_setup_request(script, root, setup["values"]):
-            return SETUP_BY_HAND
         with self._lock:
             refusal = self._arm_refusal(session_id, session_key)
             if refusal:
                 return refusal
             now = self._now()
             previous = self._find(session_id, now) or self._find(session_key, now)
+            if previous is not None and previous.active:
+                self._stop(previous, "user")  # still waiting for setup: this listen replaces it
             arm = _Arm(session_id, session_key, tenant, root, now, max_wakes)
+            if asks:
+                arm.permit = {
+                    "marker": "COHORTED_SETUP " + secrets.token_hex(16),
+                    "values": dict(setup["values"]),
+                    "until": now + SETUP_PERMIT_SECONDS,
+                    "turn": None,
+                    "used": False,
+                }
             arm.loop = self._loop
             arm.setup = setup is not None
             if previous is not None and not previous.active:
@@ -582,29 +626,16 @@ class InjectWake:
             self._arms.append(arm)
             self._index(arm)
             self._start_worker(arm)
+        if asks:
+            text = _setup_notice(arm.permit["marker"], setup["values"])
+            if not await asyncio.to_thread(self._inject, arm, text):
+                with self._lock:
+                    self._stop(arm, "injection_refused")
+                return SETUP_NOT_SENT
         if setup is not None:
-            return "\n".join([*setup["lines"], script.SETUP_WAITING])
+            lines = [*setup["lines"], script.SETUP_WAITING]
+            return "\n".join([*lines, SETUP_APPROVE] if asks else lines)
         return STARTING
-
-    async def _send_setup_request(self, script: Any, root: Any, values: dict[str, str]) -> bool:
-        """Call the tool in process, with no model step. True when the server has the request."""
-        dispatch = getattr(self.ctx, "dispatch_tool", None)
-        if not callable(dispatch):
-            return False
-        self._setup_call = dict(values)
-        try:
-            result = await asyncio.to_thread(dispatch, SETUP_TOOL, dict(values))
-            if inspect.isawaitable(result):
-                await result
-        except Exception:
-            logger.debug("cohorted setup request failed", exc_info=True)
-            return False
-        finally:
-            self._setup_call = None
-        # The server's own answer for the key is the proof, not the shape of the tool result.
-        key = script.saved_key(script.pending_file(root, live.ENDPOINT))
-        status, _ = await asyncio.to_thread(script.ask_key_status, live.ENDPOINT, key, 5)
-        return status == HTTPStatus.OK
 
     def status(self, session_id: str = "") -> str | None:
         with self._lock:
@@ -725,12 +756,19 @@ class InjectWake:
         tid = turn_id or ""
         name = tool_name if isinstance(tool_name, str) else ""
         arguments = args if isinstance(args, dict) else {}
-        # The model never calls the setup tool: only our command handler, with its own values.
+        # The setup tool fails closed: only the one call that /cohorted-listen asked for runs.
         if name == SETUP_TOOL or (name == "tool_call" and SETUP_TOOL in str(arguments)):
-            own = name == SETUP_TOOL and self._setup_call == arguments
-            return None if own else _block(SETUP_BLOCKED)
+            try:
+                with self._lock:
+                    if self._use_permit(name, arguments, sid, tid):
+                        return None
+            except Exception:
+                logger.debug("cohorted setup guard failed closed", exc_info=True)
+            return _block(SETUP_BLOCKED)
         try:
             with self._lock:
+                if self._setup_turn(sid, tid) and name not in LOOKUPS | CATALOG:
+                    return _block(SETUP_ONLY)
                 return self._guard(name, arguments, sid, tid)
         except Exception:
             try:
@@ -822,6 +860,37 @@ class InjectWake:
             return True  # no such list: Hermes registers every tool
         return not isinstance(include, list) or "setup_request" in include
 
+    def _setup_tool_loaded(self) -> bool:
+        """False only when Hermes has our other tools but not `setup_request`."""
+        try:
+            from tools.registry import registry
+
+            return registry.get_entry(SETUP_TOOL) is not None or registry.get_entry(FETCH) is None
+        except Exception:
+            return True  # cannot tell: let the turn try
+
+    def _use_permit(self, name: str, args: dict[str, Any], sid: str, tid: str) -> bool:
+        """True once: the exact tool and arguments, in the chat and turn that we started."""
+        now = self._now()
+        arm = self._find(sid, now)
+        permit = arm.permit if arm is not None and arm.active else None
+        if (
+            permit is None
+            or permit["used"]
+            or not tid
+            or permit["turn"] != tid
+            or now >= permit["until"]
+            or name != SETUP_TOOL
+            or args != permit["values"]
+        ):
+            return False
+        permit["used"] = True
+        return True
+
+    def _setup_turn(self, sid: str, tid: str) -> bool:
+        arm = self._find(sid)
+        return bool(tid and arm is not None and arm.permit and arm.permit["turn"] == tid)
+
     def _config_allows(self) -> bool:
         try:
             if self._config_reader is not None:
@@ -840,7 +909,7 @@ class InjectWake:
             now = self._now()
             for value in (session_id, session_key):
                 existing = self._find(value, now)
-                if existing is not None and existing.active:
+                if existing is not None and existing.active and not existing.setup:
                     return ALREADY
             if sum(1 for arm in self._arms if arm.active) >= MAX_ARMS:
                 return TOO_MANY
@@ -939,6 +1008,9 @@ class InjectWake:
             arm.open_turns.add(tid)
         if wake and arm.inflight is not None:
             arm.inflight["turn_id"] = tid
+        permit = arm.permit
+        if permit and permit["turn"] is None and tid and permit["marker"] in text:
+            permit["turn"] = tid
         arm.busy = True
         arm.last_activity = now
         self._schedule(arm, INFLIGHT_SECONDS)
@@ -958,6 +1030,8 @@ class InjectWake:
         if arm is None:
             return
         self._sweep(arm, now)
+        if arm.permit and arm.permit["turn"] and tid in ("", arm.permit["turn"]):
+            arm.permit = None
         open_before = set(arm.open_turns)
         if tid:
             arm.open_turns.discard(tid)

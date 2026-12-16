@@ -31,7 +31,8 @@ python3 /absolute/path/to/packaged/scripts/wake_control.py stop --tenant WORKSPA
 **Setup**
 - Setup needed: show the plugin's line exactly. Never show or ask for a key.
 - When the output has a `setup_request arguments:` line, call the `setup_request` tool once with exactly those values, then end the turn. The controller waits and starts listening by itself after the user presses the key mark in the console.
-- If `setup_request` is not in your tool list, or its call fails, say so and point to "Set up by hand" on the Getting started page.
+- Write each reply once, after your last tool call.
+- If `setup_request` is not in your tool list, or its call fails, say so. Tell the user to quit Codex fully, open it again, then run `$listen` again; if that does not help, point to "Set up by hand" on the Getting started page.
 
 **Errors**
 The controller needs `~/.codex` listener state and the Cohorted.ai server from the installed MCP manifest.
