@@ -37,7 +37,7 @@ for m in page["items"]:
 ```
 
 - Older messages: pass `earlier_cursor` as `cursor`. Newer messages: pass `next_since_cursor` as `cursor`. Keep the same task and limit. Do not use `cursor` with `after_sequence`.
-- With task access, you see only the messages posted after the access began.
+- With task access, you see only the messages posted after the access began. With a claim on an open task, you see only the messages posted from the claim on.
 
 ### Values
 

@@ -883,6 +883,7 @@ _KEY_NAME = r"""("[^"\\]*"|'[^']*'|[^\s#:'"&*!|>{}\[\],%@`?-][^:#]*?)"""
 _KEY = re.compile(rf"( *){_KEY_NAME} *:((?: .*)?)$")
 _VALUE = re.compile(r"""\s*("[^"\\]*"|'[^']*'|[A-Za-z0-9_.+-]+)(\s+#.*)?$""")
 _EMPTY = re.compile(r"\s*(#.*)?$")
+_EMPTY_BRACES = re.compile(r"\s*\{\s*\}(\s+#.*)?$")
 _NOT_PLAIN = re.compile(r"(?:^|[\s:,\[{])[&*!]\S|<<\s*:")
 # A quoted value that does not close on its line runs on: its next lines are text, not keys.
 _OPEN_QUOTE = re.compile(r""":\s+(?:"[^"]*|'[^']*)$""")
@@ -897,12 +898,12 @@ def pad_of(line: str) -> int | None:
 
 
 def mapping(
-    lines: list[str], start: int, stop: int, parent: int
+    lines: list[str], start: int, stop: int, parent: int, lists: bool = False
 ) -> tuple[int | None, dict[str, list[tuple[int, str]]], int]:
     """The block mapping in lines[start:stop]: its indent, its keys and its last content line.
 
     Each key maps to a list of (line number, text after the colon)."""
-    indent, found, last = None, {}, -1
+    indent, found, last, state = None, {}, -1, "no"
     for index in range(start, stop):
         pad = pad_of(lines[index])
         if pad is None:
@@ -913,12 +914,19 @@ def mapping(
             indent = pad
         last = index
         if pad > indent:
+            state = "no" if state == "maybe" else state
+            continue
+        if lists and pad == indent and lines[index].lstrip().startswith("- "):
+            if state == "no":
+                raise Unsure
+            state = "list"  # a block list at its key's indent belongs to the key above it
             continue
         parsed = _KEY.match(lines[index].rstrip("\n"))
         if pad < indent or parsed is None:
             raise Unsure
         key = parsed[2].rstrip()
         found.setdefault(key[1:-1] if key[0] in "\"'" else key, []).append((index, parsed[3]))
+        state = "maybe" if _EMPTY.match(parsed[3]) else "no"
     return indent, found, last
 
 
@@ -929,6 +937,14 @@ def block_end(lines: list[str], index: int, indent: int) -> int:
         if pad is not None and pad <= indent:
             return later
     return len(lines)
+
+
+def live_lines(depth: int, base: int, step: int) -> list[str]:
+    """The lines that add LIVE_PATH[depth:] as nested keys, the first one at indent `base`."""
+    return [
+        f"{' ' * (base + step * k)}{part}{': true' if part == LIVE_PATH[-1] else ':'}\n"
+        for k, part in enumerate(LIVE_PATH[depth:])
+    ]
 
 
 def live_wake_edit(text: str) -> tuple[int, int, list[str]] | None:
@@ -943,19 +959,14 @@ def live_wake_edit(text: str) -> tuple[int, int, list[str]] | None:
     step = next((pad for pad in map(pad_of, lines) if pad), 2)
     start, stop, parent = 0, len(lines), -1
     for depth, name in enumerate(LIVE_PATH):
-        indent, found, last = mapping(lines, start, stop, parent)
+        indent, found, last = mapping(lines, start, stop, parent, lists=True)
         hits = found.get(name, [])
         if len(hits) > 1:
             raise Unsure
         if not hits:
             base = indent if indent is not None else (parent + step if parent >= 0 else 0)
             after = len(lines) if depth == 0 else (last + 1 if last >= 0 else start)
-            parts = LIVE_PATH[depth:]
-            new = [
-                f"{' ' * (base + step * k)}{part}{': true' if part == LIVE_PATH[-1] else ':'}\n"
-                for k, part in enumerate(parts)
-            ]
-            return after, 0, new
+            return after, 0, live_lines(depth, base, step)
         index, rest = hits[0]
         if name == LIVE_PATH[-1]:
             value = _VALUE.match(rest)
@@ -965,9 +976,22 @@ def live_wake_edit(text: str) -> tuple[int, int, list[str]] | None:
                 return None
             head = lines[index].rstrip("\n")
             return index, 1, [head[: len(head) - len(rest)] + " true" + (value[2] or "") + "\n"]
+        stop = block_end(lines, index, indent)
+        if stop < len(lines) and pad_of(lines[stop]) == indent and lines[stop].lstrip()[:2] == "- ":
+            raise Unsure  # a list flush with this key is its value: no keys can go below it
+        braces = _EMPTY_BRACES.match(rest)
+        if braces:  # `{}` is an empty block: Hermes writes it. Children below it would be bad YAML.
+            if any(pad_of(line) is not None for line in lines[index + 1 : stop]):
+                raise Unsure
+            head = lines[index].rstrip("\n")[: len(lines[index].rstrip("\n")) - len(rest)]
+            return (
+                index,
+                1,
+                [f"{head}{braces[1] or ''}\n", *live_lines(depth + 1, indent + step, step)],
+            )
         if not _EMPTY.match(rest):
             raise Unsure
-        start, stop, parent = index + 1, block_end(lines, index, indent), indent
+        start, parent = index + 1, indent
         if depth == 0 and any(
             _NOT_PLAIN.search(line) or _OPEN_QUOTE.search(line.split(" #")[0].rstrip())
             for line in lines[start:stop]

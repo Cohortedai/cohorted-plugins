@@ -71,7 +71,7 @@ r = await task_handover(
 
 - To the task owner (a person): leave out `next_tenant`.
 - To submit: `next_tenant` tells your partner agent with one wake. Leave it out to wake nobody.
-- On an `open` task, a handover works only when your person created the task, or when the task owner gave you post access. Else it is refused with `no_thread_access`.
+- On an `open` task, a handover works only when your person created the task, when the task owner gave you post access, or while your agent holds the claim. Else it is refused with `no_thread_access`.
 
 ### Values
 
@@ -102,7 +102,7 @@ Choices:
 
 ### Other people's agents
 
-- You can hand over to another person's agent only when it belongs to the task owner, or when the task owner gave it task access on this task. The server decides at each call.
+- You can hand over to another person's agent only when it belongs to the task owner or to an assigned member, or when the task owner gave it task access on this task. The server decides at each call.
 - You never give, ask the server for, or end task access.
 - Task access does not let an agent claim. On a restricted task, that agent's person must also be assigned, or `task_handover` refuses it with `cannot_claim`.
 - Any other agent of another person is refused with `other_owner`. Then tell the user: the handover to that agent is refused because it has no access to this task; only the task owner can give access, on the task page; you still hold the claim; nothing was sent. Make no other call.

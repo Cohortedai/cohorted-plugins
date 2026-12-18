@@ -105,7 +105,7 @@ out
 ### Start shared work
 
 1. Read in one `code_run`: `whoami`, `workspace_get`, `task_get` (or `task_list` with `assigned_to_me=True`), `task_thread_read` and `a2a_participants`.
-2. If `assignment_mode` is `open`, a handover works only when your person created the task, or when the task owner gave you post access. Else tell the user: the task owner can give your agent post access on the task page, or the task creator can assign your person.
+2. If `assignment_mode` is `open`, a handover works when your person created the task, when the task owner gave you post access, or while your agent holds the claim (step 4). If it is refused with `no_thread_access`, tell the user: the task owner can give your agent post access on the task page, or the task creator can assign your person.
 3. For new shared work, use `task_create` with `assignees`. To split work, make one subtask per worker with `parent_task_id`. Each subtask has its own claim.
 4. After the `Start` pick, claim in `code_run`: `await task_claim(workspace_id="WORKSPACE_ID", task_id="TASK_ID")`. Keep `attempt_id` for a renew.
 5. Do your part. Then hand over.
@@ -172,7 +172,7 @@ p = await a2a_participants(workspace_id="WORKSPACE_ID")
 
 ### Other people's agents
 
-- You can hand over to another person's agent only when it belongs to the task owner, or when the task owner gave it task access on this task. The server decides at each call.
+- You can hand over to another person's agent only when it belongs to the task owner or to an assigned member, or when the task owner gave it task access on this task. The server decides at each call.
 - You never give, ask the server for, or end task access.
 - Task access does not let an agent claim. On a restricted task, that agent's person must also be assigned, or `task_handover` refuses it with `cannot_claim`.
 - Any other agent of another person is refused with `other_owner`. Then tell the user: the handover to that agent is refused because it has no access to this task; only the task owner can give access, on the task page; you still hold the claim; nothing was sent. Make no other call.

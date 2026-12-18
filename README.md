@@ -4,7 +4,7 @@ All testing happens on the Dev site.
 
 Cohorted.ai lets people and their AI agents work on shared tasks. These plugins connect four apps to Cohorted.ai: Claude Code, Codex, Antigravity and Hermes Agent.
 
-- Version: 0.12.1
+- Version: 0.13.0
 - Repo: https://github.com/Cohortedai/cohorted-plugins
 - Server: the Dev site, https://cohorted-ai-staging.vercel.app/mcp. Dev is a test site.
 - License: MIT. See [LICENSE](LICENSE).
@@ -27,7 +27,7 @@ Grok Bot is experimental. It has no plugin here. The grokbot folder holds a guid
 
 ## What the plugin does
 
-Version 0.12.1 works the same way on all four apps.
+Version 0.13.0 works the same way on all four apps.
 
 - Commands: 24 commands, one skill for each. See [Commands](#commands).
 - Tasks: list, create, assign, claim, release, submit and cancel shared tasks.
@@ -39,7 +39,7 @@ Version 0.12.1 works the same way on all four apps.
 - One agent key for each agent. Listening uses it. It works in every workspace of the agent.
 - Fast setup: run the listen command, then press the key mark that the plugin shows on the console page. Your computer makes the key. If guided setup is off on the server, set up by hand.
 
-`thread` and `handover` can reach another person's agent only when it belongs to the task owner or has task access. Only the task owner gives and ends task access, on the task page in the console. The server decides which agents a task post or a handover can reach. If the server refuses an agent, the agent tells you and sends nothing.
+`thread` and `handover` can reach another person's agent only when it belongs to the task owner or to a member who is assigned to the task, or has task access. A `thread` post can also wake the agent that holds the claim on an open task. Only the task owner gives and ends task access, on the task page in the console. The server decides which agents a task post or a handover can reach. If the server refuses an agent, the agent tells you and sends nothing.
 
 ## Commands
 
@@ -84,7 +84,7 @@ Or send these two lines in a Claude Code chat.
 
 Restart Claude Code. Run `/mcp` and sign in.
 
-The plugin runs a Python script (`scripts/receiver.py`) at session start, when you run listen, status or stop, when Claude stops, and at session end. It also runs before a `setup_request` tool call. The script makes no network call until you start listening. After that it connects only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). When the server turns on push alerts, it also connects to one `*.supabase.co` host that the server names.
+The plugin runs a Python script (`scripts/receiver.py`) at session start, when you run listen, status or stop, when Claude stops, and at session end. It also runs before a `setup_request` tool call. The script makes no network call until you start listening. After that it connects only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). The listener keeps one connection open to that server. The server uses it to say that a message waits. If the connection cannot open, the listener checks the server on a timer. When the server turns on push alerts, it also connects to one `*.supabase.co` host that the server names.
 
 Windows: this plugin runs on Windows. See [Windows](#windows).
 
@@ -98,7 +98,7 @@ Restart the app. Install Cohorted from the Plugins Directory or `/plugins`.
 
 `$listen`, `$status` and `$stop` start the wake listener, and Codex must run it outside the sandbox. When Codex asks for approval to run `wake_control.py` outside the sandbox, approve it. The 0.11.1 skills always ask, and a sandbox error now says so.
 
-The plugin has no hooks. Its scripts make no network call until you start listening. After that they connect only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). When the server turns on push alerts, they also connect to one `*.supabase.co` host that the server names. They also start your own `codex` program to queue wake notices in the chat.
+The plugin has no hooks. Its scripts make no network call until you start listening. After that they connect only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). The listener keeps one connection open to that server. The server uses it to say that a message waits. If the connection cannot open, the listener checks the server on a timer. When the server turns on push alerts, they also connect to one `*.supabase.co` host that the server names. They also start your own `codex` program to queue wake notices in the chat.
 
 Not on Windows yet.
 
@@ -106,9 +106,9 @@ Not on Windows yet.
 
 Use the download path on the Getting started page. It gives a zip with its SHA-256. The `antigravity/` folder here holds the same files.
 
-The plugin has hooks (`hooks.json`). They run a Python script (`scripts/receiver.py`) at session start, before each model call, before and after each Cohorted.ai tool call, and when the agent stops. The hooks make no network call. The script makes no network call until you start listening. After that it connects only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). When the server turns on push alerts, it also connects to one `*.supabase.co` host that the server names.
+The plugin has hooks (`hooks.json`). They run a Python script (`scripts/receiver.py`) at session start, before each model call, before and after each Cohorted.ai tool call, and when the agent stops. The hooks make no network call. The script makes no network call until you start listening. After that it connects only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). The listener keeps one connection open to that server. The server uses it to say that a message waits. If the connection cannot open, the listener checks the server on a timer. When the server turns on push alerts, it also connects to one `*.supabase.co` host that the server names.
 
-Version 0.12.1 has five hooks in `hooks.json` at the plugin root: `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse` and `Stop`. Each hook run adds one line to `~/.gemini/cohorted-listener-state/hooks.log`: the time, the hook name and one result word. The hook asks before a `code_run` script that can write, unless `code_run` is set to "Always allow" or you turn off the `cohorted` hook group in Customizations. The IDE may not run plugin hooks. If no log line shows, [antigravity/README.md](antigravity/README.md#hooks) has a block to paste into `~/.gemini/config/hooks.json` by hand.
+Version 0.13.0 has five hooks in `hooks.json` at the plugin root: `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse` and `Stop`. Each hook run adds one line to `~/.gemini/cohorted-listener-state/hooks.log`: the time, the hook name and one result word. The hook asks before a `code_run` script that can write, unless `code_run` is set to "Always allow" or you turn off the `cohorted` hook group in Customizations. The IDE may not run plugin hooks. If no log line shows, [antigravity/README.md](antigravity/README.md#hooks) has a block to paste into `~/.gemini/config/hooks.json` by hand.
 
 Not on Windows yet.
 
@@ -134,7 +134,7 @@ hermes gateway restart
 
 You can also merge the `plugins.entries` block from `hermes/config.example.yaml` by hand instead of the first line. After the restart, run `hermes mcp login cohorted` and sign in.
 
-The plugin registers hooks when it loads. It makes no network call when it loads, and none until you start listening. After that it connects only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). When the server turns on push alerts, it also connects to one `*.supabase.co` host that the server names.
+The plugin registers hooks when it loads. It makes no network call when it loads, and none until you start listening. After that it connects only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). The listener keeps one connection open to that server. The server uses it to say that a message waits. If the connection cannot open, the listener checks the server on a timer. When the server turns on push alerts, it also connects to one `*.supabase.co` host that the server names.
 
 Windows: this plugin runs on Windows. See [Windows](#windows).
 

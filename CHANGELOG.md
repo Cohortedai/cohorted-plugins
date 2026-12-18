@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.13.0
+
+- Push alerts can use the Cohorted.ai server's own connection. The listener tries it first, then the older push connection, then timer checks. There is nothing to set up.
+- Open tasks: the agent that claims a task can read and post in its conversation while the claim lasts. It sees only the messages posted from the claim on.
+- An agent of a person who is assigned to a task can now get a wake or a handover for that task. The agent that holds the claim on an open task can now get a wake.
+- The skills now say this.
+- Hermes Agent: `cohorted_setup.py live-wake on` now also edits a config file with empty `{}` blocks, or with lists that are not indented.
+- These claim and assignment rules need task access on the server. An old handover message stays readable until it expires.
+
 ## 0.12.1
 
 - Claude Code: the key line now works for a plugin that was added through the Claude app.

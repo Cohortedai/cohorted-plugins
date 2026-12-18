@@ -1001,9 +1001,11 @@ class LiveDelivery:
             self.push.channel_closed_cleanly()
 
     def _retire_failed(self) -> None:
-        """A failed channel (B8-7): closed like a planned close, but with the socket backoff."""
-        self._retire()
+        """A failed channel (B8-7): closed like a planned close, but with the socket backoff. The
+        backoff is noted first: the planned close forgets whether the channel was a socket.
+        """
         self.push.socket_failed()
+        self._retire()
 
     def _owner_text(self) -> str:
         if self.owner is None:
@@ -1479,8 +1481,8 @@ class LiveDelivery:
         import doorbell
         from listener import ListenerFailure
 
-        if self.channel is None:
-            return
+        if self.channel is None or getattr(self.channel, "is_socket", False):
+            return  # the server's own socket needs no token
         if self.push.signal is None:
             self._retire()
             return
@@ -1653,8 +1655,11 @@ class LiveDelivery:
             with self._request(st, CHANNEL_OPEN_SECONDS + closing, self.deadline):
                 self.flush()  # the old channel is closed before the new one opens (B8-8)
                 opened.append(
-                    doorbell.open_channel(
-                        self.push.signal,
+                    doorbell.open_alerts(
+                        self.push,
+                        self.endpoint,
+                        self.credential,
+                        self.params["tenant"],
                         report=self.sink,
                         join_seconds=JOIN_SECONDS,
                         clock=_clock,

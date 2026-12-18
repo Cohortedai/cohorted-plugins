@@ -11,6 +11,17 @@ does not wait for the network beyond its timeout. A ring means only that a deliv
 waiting. The host then replays through its normal path, and the server authorizes every read
 again.
 
+The server may also offer its own alert socket, `/a2a/ws`. `open_alerts` tries it first, before
+Realtime: `open_socket` upgrades with the listener key in the `Authorization` header only, sends a
+`hello` with the tenant and the lease fence, and waits for `ready`. A `Socket` has the calls of a
+`Channel` and the same `ring` event; after every `ready` the host replays once (`opened` asks for
+it), because a new socket gets no first ring. The server ends each socket itself after about 55 s
+with `bye` `time_up`; `step` then gives a `bye` event and the link opens another at once, after
+0.2 to 2 s. The upgrade is refused (HTTP 404 or 403) by a server that has no socket or has it off:
+the link then waits 5, 15 and then 30 minutes before it tries again, and Realtime or the timer is
+used meanwhile. While the socket is wanted, renewals are plain 30 s ones (the socket renews the
+lease on the server too). `COHORTED_ALERT_SOCKET=0` in the environment turns the socket off.
+
 A server without `CohortedRenewSignal` answers a listener key with HTTP 401, as it does a lost
 lease. `renew_signal` raises `SignalCallRefused` for that, and `confirm_signal_refusal` tells the
 two apart with one `CohortedRenewListener`.
@@ -46,6 +57,7 @@ import http.client
 import io
 import json
 import os
+import random
 import re
 import selectors
 import socket
@@ -58,7 +70,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
-from typing import NamedTuple, TypeVar
+from typing import Any, NamedTuple, TypeVar
 from urllib.parse import urlencode
 
 # Imported as a package module (Hermes loads this file that way) or run as a script (the other
@@ -75,6 +87,7 @@ PROTOCOL_VERSION = "1.0.0"
 REALTIME_PORT = 443
 WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_FRAME_BYTES = 64 * 1024
+MAX_SOCKET_FRAME_BYTES = 16 * 1024  # the server's own cap on a socket frame
 MAX_MESSAGE_BYTES = 256 * 1024
 MAX_CONTROL_BYTES = 125
 MAX_HANDSHAKE_BYTES = 8192
@@ -104,6 +117,18 @@ HEARTBEAT_SECONDS = 20.0
 HEARTBEAT_REPLY_SECONDS = 10.0
 CLOSE_SECONDS = 1.0
 SIGNAL_PROBE_SECONDS = 3600.0
+WS_PATH = "/a2a/ws"
+WS_ENV = "COHORTED_ALERT_SOCKET"
+SOCKET_PING_SECONDS = 25.0
+SOCKET_PONG_SECONDS = 10.0
+# `hello` to `ready`: the server waits up to 5 s for the hello and up to 8 s for its renewal.
+SOCKET_READY_SECONDS = 12.0
+# After a refused upgrade: the wait before the next try, then the last one again.
+WS_REFUSED_SECONDS = (300, 900, 1800)
+WS_RECONNECT_SECONDS = (0.2, 2.0)  # the random wait after a planned end or the first lost socket
+WS_RETRY_SECONDS = 5.0  # after the second lost socket in a row; the third counts as a refusal
+WS_FAILURE_LIMIT = 3
+WS_STEADY_SECONDS = 20.0  # a socket open this long was a good one
 RING_SPACING_SECONDS = 10.0
 RING_EMPTY_LIMIT = 30
 HOUR_SECONDS = 3600.0
@@ -153,6 +178,8 @@ _TOPIC = re.compile(r"cohorted:d1:[0-9a-f]{32}")
 _FENCE = re.compile(r"[0-9a-f-]{36}")
 _TOKEN = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
 _STATUS_LINE = re.compile(r"HTTP/1\.1 101(?: .*)?")
+_HTTP_STATUS = re.compile(r"HTTP/1\.[01] ([0-9]{3})(?: .*)?")
+_BYE_PLANNED = "time_up"
 _CREDENTIAL = re.compile(r"acl_[A-Za-z0-9_-]{8}_[A-Za-z0-9_-]{43}")
 _RETRY_AFTER = re.compile(r"[0-9]{1,10}")
 # A fence owner text: printable ASCII, at most 80 characters (the host's pid and start time).
@@ -185,6 +212,14 @@ _T = TypeVar("_T")
 
 class SignalUnsupported(Refused):
     """The server has no `CohortedRenewSignal` (an older server): renew with `RenewListener`."""
+
+
+class SocketRefused(Refused):
+    """The upgrade got an HTTP status other than 101: a server with no socket, or with it off."""
+
+    def __init__(self, status: int) -> None:
+        super().__init__(_MSG_HANDSHAKE)
+        self.status = status
 
 
 class SignalCallRefused(Refused):
@@ -249,11 +284,19 @@ class SignalProbe:
     is tried again at most once an hour; between tries the host renews with `RenewListener`.
     """
 
-    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self,
+        clock: Callable[[], float] = time.monotonic,
+        held: Callable[[], bool] | None = None,
+    ) -> None:
         self._clock = clock
+        self._held = held
         self._not_before: float | None = None
 
     def may_try(self) -> bool:
+        """False while the server's own socket is wanted: its renewals are plain ones."""
+        if self._held is not None and self._held():
+            return False
         return self._not_before is None or self._clock() >= self._not_before
 
     def unsupported(self) -> None:
@@ -320,13 +363,27 @@ class PushLink:
     deadline: `expire` keeps the fence. `drop` is for a server refusal or a release only.
     """
 
-    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self, clock: Callable[[], float] = time.monotonic, *, sockets: bool | None = None
+    ) -> None:
         self._clock = clock
         self.fence: str | None = None
         self.deadline = 0.0
         self.max_version = 1
         self.signal: dict[str, object] | None = None
-        self.probe = SignalProbe(clock)
+        # `sockets` is for tests; None reads `COHORTED_ALERT_SOCKET` (anything but 0 or off is on).
+        self._sockets = (
+            os.environ.get(WS_ENV, "1").strip().lower() not in ("0", "off")
+            if sockets is None
+            else sockets
+        )
+        self._ws_not_before = 0.0
+        self._ws_refusals = 0
+        self._ws_failures = 0
+        self._ws_open = False
+        self._ws_trying = False
+        self._rng = random.Random()  # noqa: S311 - jitter, not security
+        self.probe = SignalProbe(clock, self.ws_wanted)
         self.rings = RingBudget(clock)
         self.conflict_waited = False
         self._renew_at = 0.0
@@ -408,14 +465,64 @@ class PushLink:
         self.signal = None
         self._renew_at = self._clock()
 
-    def socket_due(self) -> bool:
+    def ws_wanted(self) -> bool:
+        """True while the server's own socket is not held off by a refusal."""
+        return self._sockets and self._clock() >= self._ws_not_before
+
+    def _can_open(self) -> bool:
         return (
-            self.signal is not None
-            and self.lease_live()
+            self.lease_live()
             and not self.rings.ignoring
             and self._open_since is None
             and self._clock() >= self._next_open
         )
+
+    def ws_due(self) -> bool:
+        """A socket to the server may be opened now (`open_alerts` tries it first)."""
+        return self.ws_wanted() and self._can_open()
+
+    def socket_due(self) -> bool:
+        return (self.signal is not None or self.ws_wanted()) and self._can_open()
+
+    def ws_try(self) -> float:
+        """An upgrade starts. Returns the link's time for `ws_opened`. Until the attempt ends in
+        `ws_opened`, or in a refusal that leaves a Realtime signal to use, the host's own
+        `socket_failed` for it adds no wait of its own.
+        """
+        self._ws_trying = True
+        return self._clock()
+
+    def ws_opened(self, started: float) -> None:
+        """The socket is ready. The server renewed the lease as a plain 30 s one at the hello, so
+        the local end is no later than that, and the Realtime signal goes.
+        """
+        self._ws_open = True
+        self._ws_trying = False
+        self.deadline = min(self.deadline, started + PLAIN_LEASE_SECONDS - 1)
+        self.signal = None
+
+    def ws_refused(self) -> None:
+        """The server answered the upgrade with an HTTP status: wait minutes before the next try."""
+        self._ws_failures = 0
+        step = min(self._ws_refusals, len(WS_REFUSED_SECONDS) - 1)
+        self._ws_not_before = self._clock() + WS_REFUSED_SECONDS[step]
+        self._ws_refusals += 1
+        self._ws_trying = self.signal is None  # with a signal, Realtime is tried at once
+
+    def ws_failed(self) -> None:
+        """A socket did not open, or an open one was lost. The first time the next open is 0.2 to
+        2 s away, the second time 5 s; the third in a row counts as a refusal.
+        """
+        self._ws_trying = True
+        self._ws_failures += 1
+        if self._ws_failures >= WS_FAILURE_LIMIT:
+            self.ws_refused()
+            self._ws_trying = True
+            return
+        wait = (
+            self._rng.uniform(*WS_RECONNECT_SECONDS) if self._ws_failures == 1 else WS_RETRY_SECONDS
+        )
+        self._next_open = self._clock() + wait
 
     def opened(self) -> None:
         """A channel joined: its open time is recorded and the join replay is requested."""
@@ -431,10 +538,19 @@ class PushLink:
         if self._clock() - self._open_since >= SOCKET_STEADY_SECONDS:
             self._failures = 0
             self._allowance = True
+        if self._ws_open and self._clock() - self._open_since >= WS_STEADY_SECONDS:
+            self._ws_failures = 0
+            self._ws_refusals = 0
 
     def socket_failed(self) -> None:
         """The channel is gone: the next open waits one step of the backoff schedule."""
         self._open_since = None
+        lost, self._ws_open = self._ws_open, False
+        if lost:
+            self.ws_failed()  # an open socket was lost
+        if lost or self._ws_trying:
+            self._ws_trying = False  # `ws_failed` or `ws_refused` has set the wait
+            return
         step = min(self._failures, len(SOCKET_RETRY_SECONDS) - 1)
         self._next_open = self._clock() + SOCKET_RETRY_SECONDS[step]
         self._failures += 1
@@ -442,12 +558,15 @@ class PushLink:
     def channel_closed_cleanly(self) -> None:
         """The host closed the channel for a planned reason: no backoff."""
         self._open_since = None
+        self._ws_open = False
 
     def events(self, kinds: list[str]) -> str:
         """Act on the channel's events from one `step`. Returns "", "renew" or "close"; "close"
-        wins. `ring` asks for a replay, `closed` is a failed channel, and `expired` renews at once
-        once, then is treated as a failed channel. With "renew" the old signal goes, so no
-        channel opens until a renewal brings a new one.
+        wins. `ring` asks for a replay, `closed` is a failed channel, `bye` is the server's own
+        socket ending at its time limit (a planned close: the next socket opens after 0.2 to 2 s;
+        a bye within `WS_STEADY_SECONDS` of the open counts as a lost socket), and `expired`
+        renews at once once, then is treated as a failed channel. With "renew" the old signal
+        goes, so no channel opens until a renewal brings a new one.
         """
         result = ""
         for kind in kinds:
@@ -456,6 +575,15 @@ class PushLink:
                     self._ring_wanted = True
             elif kind == "closed":
                 self.socket_failed()
+                return "close"
+            elif kind == "bye":
+                since = self._open_since
+                if since is not None and self._clock() - since < WS_STEADY_SECONDS:
+                    self.socket_failed()  # a bye this early is no planned end: no reconnect storm
+                    return "close"
+                self._ws_open = False
+                self._ws_failures = 0
+                self._next_open = self._clock() + self._rng.uniform(*WS_RECONNECT_SECONDS)
                 return "close"
             elif kind == "expired":
                 if not self._allowance:
@@ -657,12 +785,13 @@ class FrameReader:
     """Turns socket bytes into complete messages, keeping a partial frame between reads.
 
     Refused (never buffered): reserved bits, unknown or binary opcodes, a masked server frame, a
-    control frame that is fragmented or over 125 bytes, a length over 64 KiB (checked from the
-    header, before any payload is waited for), a message over 256 KiB, a continuation with no
-    start, and text that is not UTF-8.
+    control frame that is fragmented or over 125 bytes, a length over 64 KiB (16 KiB for the
+    server's own socket; checked from the header, before any payload is waited for), a message
+    over 256 KiB, a continuation with no start, and text that is not UTF-8.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, limit: int = MAX_FRAME_BYTES) -> None:
+        self._limit = limit
         self._buffer = bytearray()
         self._fragments = bytearray()
         self._fragmenting = False
@@ -696,7 +825,7 @@ class FrameReader:
         header, length = self._length(buffer, second)
         if header is None:
             return None
-        if length > MAX_FRAME_BYTES:
+        if length > self._limit:
             raise Refused(_MSG_PROTOCOL)
         if opcode in _CONTROL_OPCODES and (not first & _FIN or length > MAX_CONTROL_BYTES):
             raise Refused(_MSG_PROTOCOL)
@@ -755,9 +884,11 @@ class Channel:
     `ListenerFailure("connection_failed")`: the host polls and opens a channel again later.
     """
 
+    is_socket = False
+
     def __init__(
         self,
-        tls: ssl.SSLSocket,
+        tls: socket.socket,
         leftover: bytes,
         fields: tuple[str, str, str, str],
         clock: Callable[[], float],
@@ -787,6 +918,7 @@ class Channel:
         self._beat_due = 0.0
         self._next_beat = clock() + self._beat_every
         self._pongs = 0
+        self._ended = False  # only a `Socket` sets it: the server said bye before it closed
         self._open = True
         tls.setblocking(False)
         # Not `select.select`, which fails for a descriptor of 1024 or more.
@@ -880,7 +1012,8 @@ class Channel:
         seen = len(self._events)
         self._drain()  # frames already buffered
         wait = 0.0 if len(self._events) > seen else self._budget(wait)
-        if wait > 0 and not self._tls.pending():
+        pending = self._tls.pending() if isinstance(self._tls, ssl.SSLSocket) else 0
+        if wait > 0 and not pending:
             self._selector.select(wait)
         self._read_available()
         # After the reads: a reply that has arrived counts, however late the host steps.
@@ -909,9 +1042,13 @@ class Channel:
                 raise ListenerFailure("connection_failed")
             return
         if now >= self._next_beat:
-            self._beat_ref = self._send(_PHOENIX, "heartbeat", {})
+            self._beat_ref = self._beat()
             self._beat_due = now + self._beat_wait
             self._next_beat = now + self._beat_every
+
+    def _beat(self) -> str:
+        """Send one heartbeat and return what its reply carries as `ref`."""
+        return self._send(_PHOENIX, "heartbeat", {})
 
     def _drain(self) -> None:
         for opcode, payload in self._reader.frames():
@@ -921,7 +1058,8 @@ class Channel:
                     self._pongs += 1
                     self._write(encode_frame(_PONG, payload))
             elif opcode == _CLOSE:
-                raise ListenerFailure("connection_failed")  # `close` answers it
+                if not self._ended:
+                    raise ListenerFailure("connection_failed")  # `close` answers it
             elif opcode == _TEXT:
                 self._dispatch(payload)
 
@@ -984,6 +1122,76 @@ class Channel:
                 self._tls.setblocking(False)
 
 
+class Socket(Channel):
+    """The server's own alert socket (`/a2a/ws`), non-blocking. The host uses it as a `Channel`.
+
+    Events from `step`: `ring` (a delivery may be waiting) and `bye` (the server ended the socket
+    at its time limit: the host closes it and opens another soon, with no back-off). Every other
+    end raises `ListenerFailure("connection_failed")`: a lost connection, a missed `pong`, a `bye`
+    with another reason, or a frame this client refuses (at most 16 KiB, text only). A frame that
+    is not a known message is ignored. `close` sends the close frame, which answers the server's.
+    """
+
+    is_socket = True
+
+    def __init__(
+        self,
+        tls: socket.socket,
+        leftover: bytes,
+        clock: Callable[[], float],
+        *,
+        ping_seconds: float | None = None,
+        pong_seconds: float | None = None,
+    ) -> None:
+        super().__init__(tls, leftover, ("", "", "", ""), clock)
+        self._reader = FrameReader(MAX_SOCKET_FRAME_BYTES)
+        self._reader.feed(leftover)
+        self._beat_every = _limit(ping_seconds, SOCKET_PING_SECONDS)
+        self._beat_wait = _limit(pong_seconds, SOCKET_PONG_SECONDS)
+        self._next_beat = clock() + self._beat_every
+        self._ready = False
+
+    def hello(self, tenant: str, fence: str, seconds: float) -> None:
+        """Send the hello and wait for `ready`; a refusal or a missing reply raises."""
+        self._guarded(lambda: self._hello(tenant, fence, time.monotonic() + seconds))
+
+    def refresh(self, signal: object) -> str:
+        """A socket has no token to refresh."""
+        return REFRESHED
+
+    def _hello(self, tenant: str, fence: str, deadline: float) -> None:
+        frame = {"t": "hello", "tenant": tenant, "fence": fence}
+        self._write(encode_frame(_TEXT, json.dumps(frame, separators=(",", ":")).encode("utf-8")))
+        while not self._ready:
+            self._pump(min(0.5, _left(deadline)))
+
+    def _beat(self) -> str:
+        self._write(encode_frame(_TEXT, b'{"t":"ping"}'))
+        return "ping"
+
+    def _add_event(self, kind: str) -> None:
+        if kind not in self._events:  # a flood of rings is one
+            self._events.append(kind)
+
+    def _dispatch(self, payload: bytes) -> None:
+        try:
+            message = json.loads(payload)
+        except (ValueError, RecursionError):
+            return
+        kind = message.get("t") if isinstance(message, dict) else None
+        if kind == "ready":
+            self._ready = True
+        elif kind == "ring":
+            self._add_event("ring")
+        elif kind == "pong":
+            self._beat_ref = None
+        elif kind == "bye":
+            if message.get("reason") != _BYE_PLANNED:
+                raise ListenerFailure("connection_failed")
+            self._ended = True
+            self._add_event("bye")
+
+
 def _tcp_connect(address: tuple[str, int], deadline: float) -> socket.socket:
     """`socket.create_connection`, with one deadline over all of a name's addresses."""
     host, port = address
@@ -1025,8 +1233,12 @@ def _handshake_request(server_name: str, apikey: str, key: str) -> bytes:
     ).encode("ascii")
 
 
-def _read_handshake(tls: ssl.SSLSocket, key: str, deadline: float) -> bytes:
-    """Read the 101 response, check it, and return any frame bytes that arrived with it."""
+def _read_handshake(
+    tls: socket.socket, key: str, deadline: float, *, statuses: bool = False
+) -> bytes:
+    """Read the 101 response, check it, and return any frame bytes that arrived with it. With
+    `statuses` (the server's own socket), another HTTP status is a `SocketRefused`.
+    """
     data = bytearray()
     while b"\r\n\r\n" not in data:
         if len(data) > MAX_HANDSHAKE_BYTES:
@@ -1041,7 +1253,8 @@ def _read_handshake(tls: ssl.SSLSocket, key: str, deadline: float) -> bytes:
         raise Refused(_MSG_HANDSHAKE)
     lines = head.decode("iso-8859-1").split("\r\n")
     if _STATUS_LINE.fullmatch(lines[0]) is None:
-        raise Refused(_MSG_HANDSHAKE)
+        status = _HTTP_STATUS.fullmatch(lines[0]) if statuses else None
+        raise SocketRefused(int(status[1])) if status else Refused(_MSG_HANDSHAKE)
     headers: dict[str, str] = {}
     for line in lines[1:]:
         name, separator, value = line.partition(":")
@@ -1147,6 +1360,149 @@ def _open_joined(
         tls.close()
         raise
     return channel
+
+
+def _ws_request(endpoint: Endpoint, credential: str, key: str) -> bytes:
+    """The upgrade. The credential goes in the header only: never in the address."""
+    default_port = REALTIME_PORT if endpoint.tls else 80
+    shown = endpoint.host if endpoint.port == default_port else f"{endpoint.host}:{endpoint.port}"
+    return (
+        f"GET {WS_PATH} HTTP/1.1\r\n"
+        f"Host: {shown}\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        f"Sec-WebSocket-Key: {key}\r\n"
+        "Sec-WebSocket-Version: 13\r\n"
+        f"Authorization: Bearer {credential}\r\n\r\n"
+    ).encode("ascii")
+
+
+def open_socket(
+    endpoint: Endpoint,
+    credential: str,
+    tenant: str,
+    fence: str,
+    *,
+    context: ssl.SSLContext | None = None,
+    connect_seconds: float = CONNECT_SECONDS,
+    ready_seconds: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    ping_seconds: float | None = None,
+    pong_seconds: float | None = None,
+) -> Socket:
+    """Open the server's alert socket for a held lease: TLS (plain TCP for the loopback server),
+    the upgrade with `Authorization: Bearer <credential>`, then `hello` and `ready`.
+
+    The credential and the fence are checked before any socket is opened. TCP, TLS and the upgrade
+    share one `connect_seconds` budget; the hello has its own `ready_seconds`. An HTTP answer other
+    than 101 raises `SocketRefused` (with its `status`); every other failure raises
+    `ListenerFailure("connection_failed")`. No text holds the credential or the fence. `context`
+    is for tests: a host never passes it.
+    """
+    beats = (_limit(ping_seconds, SOCKET_PING_SECONDS), _limit(pong_seconds, SOCKET_PONG_SECONDS))
+    wait = _limit(ready_seconds, SOCKET_READY_SECONDS)
+    try:
+        return _open_socket(
+            endpoint, credential, tenant, fence, context, connect_seconds, wait, clock, beats
+        )
+    except (SocketRefused, ListenerFailure):
+        raise
+    except Refused:
+        pass
+    raise ListenerFailure("connection_failed")
+
+
+def _open_socket(
+    endpoint: Endpoint,
+    credential: str,
+    tenant: str,
+    fence: str,
+    context: ssl.SSLContext | None,
+    connect_seconds: float,
+    ready_seconds: float,
+    clock: Callable[[], float],
+    beats: tuple[float, float],
+) -> Socket:
+    if not isinstance(credential, str) or _CREDENTIAL.fullmatch(credential) is None:
+        raise Refused(_MSG_CREDENTIAL)
+    _fenced(tenant, fence)
+    key = base64.b64encode(os.urandom(16)).decode("ascii")
+    deadline = time.monotonic() + connect_seconds
+    address = (endpoint.host, endpoint.port)
+    raw = _run(
+        lambda: (
+            _tls_connect(address, endpoint.host, context or default_context(), deadline)
+            if endpoint.tls
+            else _tcp_connect(address, deadline)
+        )
+    )
+    try:
+
+        def upgrade() -> bytes:
+            raw.settimeout(_left(deadline))
+            raw.sendall(_ws_request(endpoint, credential, key))
+            return _read_handshake(raw, key, deadline, statuses=True)
+
+        leftover = _run(upgrade)
+        channel = _run(
+            lambda: Socket(raw, leftover, clock, ping_seconds=beats[0], pong_seconds=beats[1])
+        )
+        try:
+            channel.hello(tenant, fence, ready_seconds)
+        except BaseException:
+            channel.close()
+            raise
+    except BaseException:
+        raw.close()
+        raise
+    return channel
+
+
+def open_alerts(
+    link: PushLink,
+    endpoint: Endpoint,
+    credential: str,
+    tenant: str,
+    *,
+    report: Callable[[str], None] | None = None,
+    context: ssl.SSLContext | None = None,
+    **options: Any,
+) -> Channel:
+    """Open the push channel of the link's lease: the server's own socket first (while
+    `link.ws_due()`), then the Realtime channel of `link.signal`.
+
+    A refused upgrade (any HTTP answer but 101) starts the link's wait of minutes and goes on to
+    Realtime when the link holds a signal. Any other socket failure raises
+    `ListenerFailure("connection_failed")` after it is noted on the link, and so does a call with
+    no socket due and no signal. `options` are `open_channel`'s (`join_seconds`, `clock`, the
+    heartbeat times); the socket takes `join_seconds` as its time to `ready`. A socket that opens
+    is noted with `link.ws_opened`: the host then calls `link.opened()`, as for any channel.
+    """
+    if link.ws_due():
+        started = link.ws_try()
+        try:
+            found = open_socket(
+                endpoint,
+                credential,
+                tenant,
+                link.fence or "",
+                context=context,
+                ready_seconds=options.get("join_seconds"),
+                clock=options.get("clock", time.monotonic),
+            )
+        except SocketRefused:
+            link.ws_refused()
+        except ListenerFailure:
+            link.ws_failed()
+            raise
+        else:
+            link.ws_opened(started)
+            return found
+    if link.signal is None:
+        raise ListenerFailure("connection_failed")
+    if context is not None:
+        options["context"] = context
+    return open_channel(link.signal, report=report, **options)
 
 
 class _DeadlineReader(io.RawIOBase):

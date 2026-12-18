@@ -1149,8 +1149,8 @@ def _after_renewal(lease):
     """Channel handling after a renewal (B8-8): no signal closes the channel; a new signal is
     refreshed on the open channel, or the channel reopens when the topic changed.
     """
-    if lease.channel is None:
-        return
+    if lease.channel is None or getattr(lease.channel, "is_socket", False):
+        return  # the server's own socket needs no token
     if lease.link.signal is None:
         lease.close_channel()
         return
@@ -1332,13 +1332,16 @@ def _safety_due(client, lease, state):
     )
 
 
-def _open_channel_if_due(lease):
+def _open_channel_if_due(client, lease):
     """Open the doorbell channel when the link says it is due. A failure only starts a back-off."""
     if lease.channel is not None or not lease.link.socket_due():
         return
     try:
-        lease.channel = doorbell.open_channel(
-            lease.link.signal,
+        lease.channel = doorbell.open_alerts(
+            lease.link,
+            client.endpoint,
+            client.credential,
+            lease.params["tenant"],
             report=lease.sink,
             join_seconds=JOIN_SECONDS,
             heartbeat_seconds=HEARTBEAT_SECONDS,
@@ -1586,7 +1589,7 @@ def run_delivery(  # noqa: PLR0911, PLR0912, PLR0915 (one attempt of the deliver
             lease.close_channel()
         pending = state["pending"]
         if attempt.read and not pending:
-            _open_channel_if_due(lease)
+            _open_channel_if_due(client, lease)
         if lease.channel is not None:
             # No wait for the channel while a message, a page that was asked for or a window
             # read waits.

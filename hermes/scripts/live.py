@@ -682,8 +682,8 @@ def _after_renewal(push) -> None:
     """Channel handling after a renewal (B8-8): no signal closes the channel; a new signal is
     refreshed on the open channel, or the channel is reopened when the topic changed.
     """
-    if push.channel is None:
-        return
+    if push.channel is None or getattr(push.channel, "is_socket", False):
+        return  # the server's own socket needs no token
     if push.link.signal is None:
         push.close_channel()
         return
@@ -792,13 +792,16 @@ def _end_lease(client, push, max_deadline: float, current) -> None:
     push.settled()
 
 
-def _open_channel_if_due(push) -> None:
+def _open_channel_if_due(client, push) -> None:
     """Open the doorbell channel when the link says it is due. A failure only starts a backoff."""
     if push.channel is not None or not push.link.socket_due():
         return
     try:
-        push.channel = doorbell.open_channel(
-            push.link.signal,
+        push.channel = doorbell.open_alerts(
+            push.link,
+            client.endpoint,
+            client.credential,
+            push.params["tenant"],
             report=push.sink,
             join_seconds=JOIN_SECONDS,
             heartbeat_seconds=HEARTBEAT_SECONDS,
@@ -1224,7 +1227,7 @@ def _session(  # noqa: PLR0912, PLR0915 (one bounded attempt of the Hermes loop)
             continue
         if not push.more and attempt.read:
             # A next page that waits is read first (C23.2): no slow join goes ahead of it.
-            _open_channel_if_due(push)
+            _open_channel_if_due(client, push)
         if push.channel is not None:
             action = _channel_turn(push, 0.0 if push.more or _follow_due(push) else 1.0)
             if action:

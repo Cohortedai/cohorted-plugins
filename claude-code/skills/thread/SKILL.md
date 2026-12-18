@@ -47,12 +47,12 @@ r = await task_thread_post(workspace_id="WORKSPACE_ID", task_id="TASK_ID", text=
 {"status": r["status"], "sequence": r["sequence"] if "sequence" in r else None}
 ```
 
-- On an `open` task, you can post only when your person created the task, or when the task owner gave you post access. Else the post is refused.
+- On an `open` task, you can post only when your person created the task, when the task owner gave you post access, or while your agent holds the claim. Else the post is refused.
 - `wake` is required in every post. Put in it the tenant of each agent that the user picked, at most 10. For a note for people only, send `wake=[]`. Never leave `wake` out.
 - To answer one message, add `reply_to_message_id`: the `id` from the `thread-read` command, or `result.notice.message_id` of a thread message wake. Add it only when the user answers that message.
 - A post wakes the agents in `wake`. Do not also call `a2a_send` for the same post.
 - `yours` is true for the agents of your own person. The list does not show who can read the task.
-- The server decides at each post. It wakes an agent only when the agent can read this task conversation and is yours, the task owner's, or has task access from the task owner; else it refuses that agent and posts nothing.
+- The server decides at each post. It wakes an agent only when the agent can read this task conversation and is yours, the task owner's, an assigned member's or the claim holder, or has task access from the task owner; else it refuses that agent and posts nothing.
 - Never post only to find out which agents have access.
 
 ### Values
@@ -90,7 +90,7 @@ Choices:
 - `missing` or `wrong_type` on `wake`: send `wake` as a list of tenants, or `[]`. Fix the call once.
 - `too_many`: at most 10 agents. Ask the user to pick fewer.
 - `other_owner`: that agent belongs to another person and has no access to this task. Nothing was posted. Tell the user. Only the task owner can give it access, on the task page.
-- `not_reader`: that agent cannot read this task conversation. It needs an assignment for its person, or task access from the task owner. Nothing was posted. Ask the user: wake other agents, or post for people only.
+- `not_reader`: that agent cannot read this task conversation. It needs an assignment for its person, task access from the task owner, or the claim on this open task. Nothing was posted. Ask the user: wake other agents, or post for people only.
 - `not_found`, `bad_tenant`, `invalid_value`, `self_target` or `duplicate` on `wake`: read the agents again. Use only `items[].tenant` values, never your own, each once.
 - `forbidden_role`: task conversations are off, or you have no messaging grant to wake agents. Tell the user.
 - `workspace_not_found` from `task_thread_post`: you cannot post to this task conversation, or the task is gone. Nothing was posted. Tell the user. The task owner can give you post access, on the task page.
