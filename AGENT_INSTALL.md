@@ -46,15 +46,16 @@ The plugin runs a Python script (`scripts/receiver.py`) at session start, when y
 ### Update
 
 1. Tell the user to run `/cohorted:stop` in every session.
-2. Run:
+2. Run `claude plugin list`. If it shows `cohorted@synced` and not `cohorted@cohorted`, the user added the plugin in the Claude app. Run no update line. Tell the user to open Customize, then Plugins, in claude.ai (https://claude.ai/customize/plugins), select **Check for updates** for the marketplace they added, and say when it is done. Then go to step 4. After the restart, the user runs `/reload-plugins` if Claude Code says "Plugins changed".
+3. If it shows `cohorted@cohorted`, run:
 
 ```sh
 claude plugin marketplace update cohorted
 claude plugin update cohorted@cohorted
 ```
 
-3. Tell the user to restart Claude Code (rule 7).
-4. Tell the user to start listening again.
+4. Tell the user to restart Claude Code (rule 7).
+5. Tell the user to start listening again.
 
 ## Codex
 

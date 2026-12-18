@@ -152,6 +152,7 @@ Claude Code and Hermes Agent run on Windows. Codex and Antigravity do not suppor
 1. Stop listening in every chat.
 2. Update the plugin.
    - Claude Code: `claude plugin marketplace update cohorted`, then `claude plugin update cohorted@cohorted`.
+   - Claude Code, plugin added in the Claude app: `claude plugin list` shows `cohorted@synced` and not `cohorted@cohorted`. Do not run the two lines above. In claude.ai, open [Customize, then Plugins](https://claude.ai/customize/plugins), and select **Check for updates** for the marketplace you added. After the restart in step 3, run `/reload-plugins` if Claude Code says "Plugins changed".
    - Codex: `codex plugin marketplace upgrade cohorted`. If the Plugins Directory still shows the old version, install Cohorted there again.
    - Hermes Agent: `hermes plugins update cohorted`, or install again from the same `hermes/` folder address, never from the repo root.
    - Hermes Agent: then run `python3 ~/.hermes/plugins/cohorted/scripts/cohorted_setup.py live-wake on` once, so that Hermes may use the `setup_request` tool. With a profile or on Windows, use the live wake line on the Getting started page.

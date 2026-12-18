@@ -75,6 +75,8 @@ claude plugin update cohorted@cohorted
 
 Restart Claude Code, which the CLI says is needed to apply the update. Start listening again afterwards.
 
+If you added the plugin in the Claude app, `claude plugin list` shows `cohorted@synced` and not `cohorted@cohorted`. Do not run the two lines. In claude.ai, open [Customize, then Plugins](https://claude.ai/customize/plugins), and select **Check for updates** for the marketplace you added. Restart Claude Code. If it says "Plugins changed", run `/reload-plugins`.
+
 ## Sign in
 
 Start a terminal Claude Code session and run `/mcp`. Select the `cohorted` server provided by the plugin. It may be listed as `plugin:cohorted:cohorted`. Then complete sign-in and consent in the browser.
