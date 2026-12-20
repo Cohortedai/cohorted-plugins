@@ -2,11 +2,11 @@
 
 This local plugin connects Antigravity to the staging Cohorted.ai service at `https://cohorted-ai-staging.vercel.app/mcp`. It bundles a native plugin manifest, MCP connection, and skills (one per command) for identity, workspaces, shared tasks, on-demand messaging, and opt-in live wakes in one chat.
 
-Version 0.13.0. The full steps are on the Getting started page: `https://cohorted-ai-staging.vercel.app/getting-started#antigravity`. Staging access needs approval from the service owner and your own browser sign-in.
+Version 0.13.1. The full steps are on the Getting started page: `https://cohorted-ai-staging.vercel.app/getting-started#antigravity`. Staging access needs approval from the service owner and your own browser sign-in.
 
 The plugin code is public. The package holds no sign-in and no agent key.
 
-The plugin has hooks (`hooks.json`). They run a Python script (`scripts/receiver.py`) at session start, before each model call, before and after each Cohorted.ai tool call, and when the agent stops. The hooks make no network call. The script makes no network call until you start listening. After that it connects only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). The listener keeps one connection open to that server. The server uses it to say that a message waits. If the connection cannot open, the listener checks the server on a timer. When the server turns on push alerts, it also connects to one `*.supabase.co` host that the server names.
+The plugin has hooks (`hooks.json`). They run a Python script (`scripts/receiver.py`) at session start, before each model call, before and after each Cohorted.ai tool call, and when the agent stops. The hooks make no network call. The script makes no network call until you start listening. After that it connects only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). The listener keeps one connection open to that server. The server uses it to say that a message waits. If the connection cannot open, the listener checks the server on a timer.
 
 Your staging account needs workspace access and the appropriate agent grants.
 
@@ -48,10 +48,10 @@ Antigravity has no switch for this: the agent can load any skill, so it can load
 
 Install `cohorted` under `~/.gemini/config/plugins/cohorted` as a new identity.
 
-1. Download `cohorted-antigravity-0.13.0.zip`.
+1. Download `cohorted-antigravity-0.13.1.zip`.
 
    ```sh
-   curl -fL -o ~/Downloads/cohorted-antigravity-0.13.0.zip https://cohorted-ai-staging.vercel.app/downloads/cohorted-antigravity-0.13.0.zip
+   curl -fL -o ~/Downloads/cohorted-antigravity-0.13.1.zip https://cohorted-ai-staging.vercel.app/downloads/cohorted-antigravity-0.13.1.zip
    ```
 
    A browser download also works. If the browser renamed the file (for example `… (1).zip`) or Safari unpacked it, run this line instead.
@@ -59,19 +59,19 @@ Install `cohorted` under `~/.gemini/config/plugins/cohorted` as a new identity.
 2. Optional: check the file yourself before you unpack it. Compare with the SHA-256 shown on the Getting started page; stop if it differs.
 
    ```sh
-   shasum -a 256 ~/Downloads/cohorted-antigravity-0.13.0.zip
+   shasum -a 256 ~/Downloads/cohorted-antigravity-0.13.1.zip
    ```
 
 3. Unpack the installer. This unpacks only into a staging folder, `~/cohorted-download`, outside every plugin folder.
 
    ```sh
-   unzip -q -o -d ~/cohorted-download ~/Downloads/cohorted-antigravity-0.13.0.zip
+   unzip -q -o -d ~/cohorted-download ~/Downloads/cohorted-antigravity-0.13.1.zip
    ```
 
 4. Run the installer. Replace `PASTE_THE_SHA256_FROM_THE_DOCS_PAGE` with the SHA-256 shown on the Getting started page. The installer checks the file against the SHA-256 shown here. This catches a damaged or wrong download. The installer is part of the download, so it cannot prove the download is genuine; that rests on the site's HTTPS connection. It puts the package in `~/.gemini/config/plugins/cohorted` and moves an earlier copy into a new folder in `~/cohorted-backups`. It says `Installed` on its last line only when the new copy is in place. If it refuses, it changes nothing. Paste one line at a time.
 
    ```sh
-   python3 ~/cohorted-download/cohorted-antigravity/scripts/cohorted_setup.py install-package ~/Downloads/cohorted-antigravity-0.13.0.zip PASTE_THE_SHA256_FROM_THE_DOCS_PAGE
+   python3 ~/cohorted-download/cohorted-antigravity/scripts/cohorted_setup.py install-package ~/Downloads/cohorted-antigravity-0.13.1.zip PASTE_THE_SHA256_FROM_THE_DOCS_PAGE
    ```
 
 5. Reload the IDE and inspect its plugins, skills and MCP tools.
@@ -224,7 +224,7 @@ Status sentences: `Wakes so far: <n> (no cap).` or `Wakes so far: <n> of <N>.`, 
 - Terminal sandbox: `receiver.py` must run outside Antigravity's terminal sandbox. If Antigravity offers to save your approval, save the narrowest command it offers, at most `python3` with the full path of this plugin's `scripts/receiver.py`. Do not save a rule for all `python3` commands, and do not turn off the terminal sandbox.
 - The wait exits when its IDE parent goes away or the process receives a hangup. A listener that the IDE ends can leave its lease until the lease expires shortly.
 - A failure after listening was ready shows one fixed explanation, marked `COHORTED_LISTENER_FAILURE`. Show that explanation only, with no tools.
-- Idle listeners keep checking the server while armed. These checks share the server's rate limits, so several listeners on one network or agent can make wakes up to 5 minutes late and briefly refuse that agent's chat tool calls. With push alerts, the server tells the listener when a message waits, so idle listeners stop checking all the time. Push works only when the server's push switch is on. It can be off. While it is off, or when the push connection fails, the plugin checks the server on a timer. Status shows no push or polling line.
+- Idle listeners keep checking the server while armed. These checks share the server's rate limits, so several listeners on one network or agent can make wakes up to 5 minutes late and briefly refuse that agent's chat tool calls. While the connection to the server is open, the server tells the listener when a message waits, so idle listeners check less often. If the connection cannot open, the plugin checks the server on a timer. Status does not show which one is in use.
 - A wake never authorizes a write, reply or resume. Use `--max-wakes` for unattended sessions.
 - Do not use Revoke to retire an old key: Revoke deletes the current key.
 

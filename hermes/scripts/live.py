@@ -44,7 +44,7 @@ START_RENEW_SECONDS = 8
 INITIAL_REPLAY_TIMEOUT = 12
 FETCH_SECONDS = 3
 PIPE_MAX = 2048
-# A silent Realtime may hold the channel join, and so a stop, for no longer than this (B8-14).
+# A silent server may hold the socket join, and so a stop, for no longer than this (B8-14).
 JOIN_SECONDS = 8.0
 PACE_STEP_SECONDS = 1
 # A wait this short may be too small to move a large clock value, so it counts as passed.
@@ -54,7 +54,6 @@ MAX_GENERATION_RESETS = 3
 # 3 s before the lease does).
 END_SECONDS = 4
 HOLD_MARGIN_SECONDS = 3
-SIGNAL_FALLBACK_LIMIT = 2  # C24.3
 # C34.1: every replay and fetch asks for this message version, and pages and saved messages are
 # checked with it. The server gives each read what it allows at that moment: it cuts the version
 # to 1 while input wake is off. The version of the last lease answer is not used: it may be old
@@ -278,10 +277,6 @@ class _Push:
         self.unconfirmed = False
         self.acquire_at = 0.0
         self.held_tries = 0
-        # C24.2 and C24.3: the signal call.
-        self.plain_only = False  # use `CohortedRenewListener` until one works
-        self.signal_unanswered = False  # a signal call got no answer; the next call tells
-        self.fallbacks = 0
         # B8-25: when the next safety replay is due, and the last replay sent (C26.2).
         self.safety_at = None
         self.rng = random.Random()  # noqa: S311 - jitter, not security
@@ -427,8 +422,7 @@ def _take_lease(client, push, state, max_deadline: float, current) -> None:
                 raise
             started = time.monotonic()
             try:
-                if not _renew(client, push, state, max_deadline, current, START_RENEW_SECONDS):
-                    raise listener.ListenerFailure("access_denied")
+                _renew(client, push, state, max_deadline, current, START_RENEW_SECONDS)
             except listener.Refused as error:
                 if isinstance(error, listener.ListenerFailure) and error.reason == "lease_lost":
                     drop_lease(push)
@@ -471,7 +465,6 @@ def _poll_held(push, error, seconds, started: float) -> bool:
         push.hold_until = now + asked
         due = max(due, push.hold_until)
     push.link.deadline = end
-    push.link.signal = None
     push.failure, push.failures = error, 1
     push.retry_at = float("inf")
     push.unconfirmed, push.acquire_at = True, due
@@ -488,21 +481,17 @@ def _asked(error):
 
 
 def _long_lease(link) -> bool:
-    """A push lease: it has a signal, or more time left than any plain lease. A channel event
-    drops the signal while the server's lease stays long, so the time left counts too.
-    """
-    left = link.deadline - time.monotonic()
-    return link.signal is not None or left > doorbell.PLAIN_LEASE_SECONDS
+    """A long lease: more time left than any plain lease (one held over from a longer lease)."""
+    return link.deadline - time.monotonic() > doorbell.PLAIN_LEASE_SECONDS
 
 
 def _shorten(push, started: float) -> None:
     """B8-27: a plain renewal on a push lease got no good answer. The server may have taken it,
     and so may now hold a 30 s lease, and it sends no alert once that ends. So the local lease
-    ends no later than that, the signal goes, and the loop polls with the held fence. The status
+    ends no later than that, and the loop polls with the held fence. The status
     record is rewritten with the new end, as 0.4.1 writes it.
     """
     push.link.deadline = min(push.link.deadline, started + doorbell.PLAIN_LEASE_SECONDS - 1)
-    push.link.signal = None
     push.close_channel()
     if push.shown_ready and not push.reconnecting:
         push.record_ready()
@@ -525,129 +514,8 @@ def _plain_call(client, push, seconds: float, long_lease: bool):
         raise
 
 
-def _count_fallback(push) -> None:
-    """The signal call failed and the plain renewal then worked: the signal call is at fault."""
-    push.fallbacks += 1
-    if push.fallbacks >= SIGNAL_FALLBACK_LIMIT:
-        push.link.probe.unsupported()
-
-
-def _renew_plain(client, push, seconds: float):
-    """The plain renewal, when the signal call is not to be used."""
-    try:
-        result = _plain_call(client, push, seconds, _long_lease(push.link))
-    except listener.Refused:
-        push.signal_unanswered = False  # the signal call alone is not shown to be at fault
-        raise
-    push.plain_only = False
-    if push.signal_unanswered:
-        push.signal_unanswered = False
-        _count_fallback(push)
-    return result
-
-
-def _fall_back(client, push, seconds: float, error, long_lease: bool):
-    """C24.2: the signal call failed with an answer that proves nothing, so the plain renewal
-    decides in the same turn, as 0.4.1's renewal would. Only its answer can stop listening.
-    """
-    unsupported = isinstance(error, doorbell.SignalUnsupported)
-    if unsupported:
-        push.link.probe.unsupported()  # an older server: rest the signal call at once (B8-3)
-    try:
-        result = _plain_call(client, push, seconds, long_lease)
-    except listener.Refused:
-        push.plain_only = True  # one call per try from now on
-        raise
-    if not unsupported:
-        _count_fallback(push)
-    return result
-
-
-def _confirm_wait(current, asked: list):
-    """The wait `confirm_signal_refusal` asks for after a 429 or 503. The confirm never waits
-    (B8-30 with B8-24): it ends undecided at once, so it never runs past the lease or the run's
-    end and never holds a message back. The next try is a B8-24 retry on the 5, 30, 120, 300 s
-    steps (C31.1), or after `Retry-After`.
-    """
-
-    def wait(retry_after) -> bool:
-        if current():
-            asked.append(retry_after)
-        return False
-
-    return wait
-
-
-def _confirm_undecided(retry_after):
-    """A confirm that ended undecided: a failure worth another try, never a lost lease. It is
-    handled as a 429 that carries the same `Retry-After` (R-4).
-    """
-    error = listener.ListenerFailure("connection_failed")
-    error.retry_after, error.status = retry_after, HTTPStatus.TOO_MANY_REQUESTS
-    return error
-
-
-def _renew_with_signal(client, push, state, seconds: float, current):
-    """One renewal through `CohortedRenewSignal` and what follows when it fails (C24.2). None:
-    stop cut a confirm short.
-    """
-    link = push.link
-    endpoint, credential = client.endpoint, client.credential
-    tenant, fence = push.params["tenant"], link.fence
-    long_lease = _long_lease(link)
-    try:
-        result = doorbell.renew_signal(
-            endpoint,
-            credential,
-            tenant,
-            fence=fence,
-            cursor=state["cursor"],
-            report=push.sink,
-            seconds=seconds,
-        )
-    except doorbell.SignalCallRefused:
-        started = time.monotonic()
-        asked = []  # the Retry-After of a confirm answered with 429 or 503
-        try:
-            result = doorbell.confirm_signal_refusal(
-                endpoint,
-                credential,
-                tenant,
-                fence=fence,
-                wait=_confirm_wait(current, asked),
-                seconds=seconds,
-            )
-        except listener.Refused as error:
-            if reconnect.classify(error) == reconnect.RETRY:
-                push.plain_only = True
-                if long_lease:
-                    _shorten(push, started)
-            raise
-        if result is not None:
-            link.probe.unsupported()  # a good confirm: the server has no signal method
-        elif asked:
-            push.plain_only = True
-            if long_lease:
-                _shorten(push, started)
-            raise _confirm_undecided(asked[-1]) from None
-        return result
-    except listener.Refused as error:
-        if (
-            getattr(error, "status", None) == HTTPStatus.TOO_MANY_REQUESTS
-            or _asked(error) is not None
-        ):
-            raise  # B8-21 and R-4: the server asked us to wait, so no second call now
-        if isinstance(error, listener.ListenerFailure) and error.reason == "connection_failed":
-            # No second call in this turn: a hung server would hold the loop twice.
-            push.plain_only = push.signal_unanswered = True
-            raise
-        return _fall_back(client, push, seconds, error, long_lease)
-    push.fallbacks = 0
-    return result
-
-
-def _renew(client, push, state, max_deadline: float, current, limit: float) -> bool:
-    """One renewal with the held fence (B8-3, B8-4, C24.2). False when stop cut a confirm short.
+def _renew(client, push, state, max_deadline: float, current, limit: float) -> None:
+    """One renewal with the held fence through `CohortedRenewListener` (B8-3, B8-4).
     `limit` is 0.4.1's own: 3 s in the loop, 8 s at the start, cut by the run's end. With under
     1 s left no call is sent, and the renewal counts as a lost connection (C24.7, C24.10).
     """
@@ -657,57 +525,30 @@ def _renew(client, push, state, max_deadline: float, current, limit: float) -> b
         raise listener.ListenerFailure("connection_failed")
     link = push.link
     push.called_at = time.monotonic()
-    if push.plain_only or not link.probe.may_try():
-        result = _renew_plain(client, push, seconds)
-    else:
-        result = _renew_with_signal(client, push, state, seconds, current)
-        if result is None:
-            return False
-    if isinstance(result, doorbell.Renewal) and result.signal is None and not result.signal_invalid:
-        # Flag off (H19): the plain lease keeps the 0.4.1 renewal timing.
-        link.renewed(doorbell.Lease(*result[:3]))
-        if result.behind:
-            link.request_replay("behind")
-    else:
-        link.renewed(result)
+    link.renewed(_plain_call(client, push, seconds, _long_lease(link)))
     push.settled()
     push.hold_until = None
     push.held_tries = 0
     push.sync()
     push.confirmed()
-    return True
 
 
 def _after_renewal(push) -> None:
-    """Channel handling after a renewal (B8-8): no signal closes the channel; a new signal is
-    refreshed on the open channel, or the channel is reopened when the topic changed.
-    """
-    if push.channel is None or getattr(push.channel, "is_socket", False):
-        return  # the server's own socket needs no token
-    if push.link.signal is None:
-        push.close_channel()
-        return
-    try:
-        action = push.channel.refresh(push.link.signal)
-    except listener.ListenerFailure:
-        push.channel = None
-        push.link.socket_failed()
-        return
-    if action == doorbell.REOPEN:
-        push.close_channel()
+    """The socket needs no token."""
+    return
 
 
 def _renew_turn(
     client, push, state, path, max_deadline, current, limit: float, *, retry: bool = False
 ) -> bool:
-    """Renew now. False when stop was asked for. With `retry` (a renewal due inside the loop), a
-    failure that `_retry_later` keeps does not end the attempt: delivery goes on (B8-24).
+    """Renew now. True once it is done (or kept for a retry). With `retry` (a renewal due inside
+    the loop), a failure that `_retry_later` keeps does not end the attempt: delivery goes on
+    (B8-24).
     """
     # A lease that was live when the call started and passed while it was in flight (C18.10).
     live, held = push.link.lease_live(), push.link.deadline
     try:
-        if not _renew(client, push, state, max_deadline, current, limit):
-            return False
+        _renew(client, push, state, max_deadline, current, limit)
     except listener.Refused as error:
         if not retry or not _retry_later(push, error):
             raise
@@ -744,7 +585,7 @@ def _retry_later(push, error) -> bool:
             due = last
     if not link.lease_live():
         return False
-    plain = link.signal is None and link.deadline - now <= PLAIN_LEFT_SECONDS
+    plain = link.deadline - now <= PLAIN_LEFT_SECONDS
     push.failure = error
     push.failures += 1
     push.unrenewed = False

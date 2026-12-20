@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.1
+
+- Push alerts now use only the Cohorted.ai server's own connection. If it cannot open, the listener checks the server on a timer. There is nothing to set up.
+- The older push connection is removed. The plugin no longer connects to a second host for alerts.
+- Plugin 0.13.0 keeps working with the server.
+- No change to task access. An old handover message stays readable until it expires.
+
 ## 0.13.0
 
 - Push alerts can use the Cohorted.ai server's own connection. The listener tries it first, then the older push connection, then timer checks. There is nothing to set up.

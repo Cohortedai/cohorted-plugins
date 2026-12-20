@@ -646,13 +646,12 @@ MAX_GENERATION_RESETS = 3
 _WAIT_HINT_STATUSES = (429, 503)
 _TOO_MANY = 429
 _SERVER_ERROR = 500
-FALLBACKS_TO_REST = 2  # signal calls saved by the plain call before the signal call rests
 MAX_WAIT_HINT_SECONDS = 300  # a longer Retry-After is cut to 0.4.1's longest step
 LEASE_SPACING_SECONDS = 5  # between two lease calls after a failed renewal
 END_SECONDS = 2  # with less lease than this, no replay fits after a failed renewal
 RELEASE_SECONDS = 3  # the hosted limit of the release made before a new acquire
 UNREACHED_WAIT_SECONDS = 2  # past the lease end, after a release that did not arrive
-LONG_LEASE_SECONDS = 31  # a plain lease is at most 30 s, so a longer one carries a signal
+LONG_LEASE_SECONDS = 31  # a plain lease is at most 30 s: a 409 that waits longer is another's lease
 POLL_REPLAY_SECONDS = 3  # 0.4.1's replay timer, used while no channel is open
 FAILING_REPLAY_SECONDS = 1  # while a renewal is failing; never more than one replay a second
 SAFETY_SECONDS = 60  # with alerts on, look for new messages about once a minute
@@ -839,7 +838,6 @@ class LiveDelivery:
         self.fence_path = None
         self.sink = None
         self.owner = None
-        self.confirm_pending = False
         self.renew_soon = False
         self.lease_replayed = False
         self.generation_resets = 0
@@ -859,11 +857,6 @@ class LiveDelivery:
 
     def _reset_renewal(self) -> None:
         """Forget everything this waiter learned about renewals (a new arm, or a close)."""
-        self.plain_only = False  # a signal call failed, and the plain call has not worked since
-        self.signal_failed = False
-        self.fallbacks = 0
-        self.long_lease = False
-        self.shortened = False  # B8-27 shortened the lease in the last renewal turn
         self.last_lease_call = None
         self.hold_until = 0.0  # no lease call before this time (a server-asked wait)
         self.full_page = False
@@ -911,7 +904,6 @@ class LiveDelivery:
         self.fence_path = None
         self.sink = None
         self.owner = None
-        self.confirm_pending = False
         self.renew_soon = False
         self.lease_replayed = False
         self.attempt_first = True
@@ -973,7 +965,6 @@ class LiveDelivery:
     def drop_refused(self) -> None:
         """A server refusal ended the lease (B8-16): planned close, drop, forget (owner check)."""
         self._retire()
-        self.long_lease = False
         self.full_page = False
         self._settle_renewal()
         self.params.pop("fence", None)
@@ -1257,7 +1248,6 @@ class LiveDelivery:
         self.lease_replayed = False
         self.renew_soon = False
         self.next_poll = 0.0
-        self.long_lease = False
         self.full_page = False
         self.safety_at = None
         self.retry_index = 0
@@ -1299,8 +1289,6 @@ class LiveDelivery:
                 self.release_wanted = waited is None and _server_fault(error)
                 # The server's lease ends no earlier than this.
                 self.push.deadline = asked + retry_after - 1
-                self.push.signal = None
-                self.long_lease = False
                 self.lease_replayed = False
                 self.next_poll = 0.0
                 self.acquire_until = 0.0
@@ -1321,180 +1309,32 @@ class LiveDelivery:
         self._renewal_done(store, st)
         return True
 
-    def _plain_renewal(self, st, cutoff, confirm: bool):
-        """One `CohortedRenewListener`, or the confirm of a refused signal call. When a lease with
-        a signal gets no good answer, the server may now hold a plain 30 s lease (B8-27).
-        """
+    def _plain_renewal(self, st, cutoff):
+        """One `CohortedRenewListener`."""
         import doorbell
-        from listener import Refused as APIRefused
-        from reconnect import RETRY, classify
-
-        endpoint, credential = self.endpoint, self.credential
-        tenant, fence = self.params["tenant"], self.push.fence
-        started = time.monotonic()
-        self.last_lease_call = started
-        hints = []
-        try:
-            with self._request(st, HOSTED_RENEW_SECONDS, cutoff) as budget:
-                seconds = min(budget, HOSTED_RENEW_SECONDS)
-                if not confirm:
-                    return doorbell.renew_listener(
-                        endpoint, credential, tenant, fence=fence, seconds=seconds
-                    )
-                found = doorbell.confirm_signal_refusal(
-                    endpoint,
-                    credential,
-                    tenant,
-                    fence=fence,
-                    # It never waits (so never past the lease, B8-30): the wait is the loop's.
-                    wait=lambda hint: bool(hints.append(hint)),
-                    seconds=seconds,
-                )
-            if found is None:
-                # A 429 or 503 decides nothing. It is a retry, with the wait the server asked for.
-                error = APIRefused("Cohorted.ai request failed (HTTP 429).")
-                error.status = 429
-                error.retry_after = hints[-1]
-                raise error
-            return found
-        except APIRefused as error:
-            if self.long_lease and classify(error) == RETRY:
-                self._shorten(started)
-            raise
-
-    def _shorten(self, started: float) -> None:
-        """B8-27: poll with the held fence on a lease that ends as a plain one would."""
-        self.push.deadline = min(self.push.deadline, started + 29)
-        self.push.signal = None
-        self.long_lease = False
-        self.shortened = True
-        self.next_poll = 0.0
-        self._retire()
-        self._sync()
-
-    def _signal_renewal(self, st, cutoff):
-        """One `CohortedRenewSignal` (C24.2). It returns the renewal, or None when the plain call
-        must follow in this turn.
-        """
-        import doorbell
-        from listener import ListenerFailure
-        from listener import Refused as APIRefused
 
         self.last_lease_call = time.monotonic()
-        try:
-            with self._request(st, HOSTED_RENEW_SECONDS, cutoff) as seconds:
-                result = doorbell.renew_signal(
-                    self.endpoint,
-                    self.credential,
-                    self.params["tenant"],
-                    fence=self.push.fence,
-                    cursor=st["live"]["cursor"],
-                    report=self.sink,
-                    seconds=min(seconds, HOSTED_RENEW_SECONDS),
-                )
-        except doorbell.SignalUnsupported:
-            self.push.probe.unsupported()
-            return None
-        except doorbell.SignalCallRefused:
-            return self._confirm(st, cutoff)
-        except APIRefused as error:
-            if _asks_for_a_wait(error):
-                raise  # no second call in this turn (R-4)
-            self.signal_failed = True
-            if isinstance(error, ListenerFailure) and error.reason == "connection_failed":
-                self.plain_only = True  # the next try is the plain call
-                raise
-            return None
-        self.signal_failed = False
-        self.fallbacks = 0
-        return result
+        with self._request(st, HOSTED_RENEW_SECONDS, cutoff) as budget:
+            return doorbell.renew_listener(
+                self.endpoint,
+                self.credential,
+                self.params["tenant"],
+                fence=self.push.fence,
+                seconds=min(budget, HOSTED_RENEW_SECONDS),
+            )
 
     def _renew(self, st) -> None:
-        """One renewal turn with the held fence (C24.2, C24.3, R-4, H19). Each call's time limit is
-        cut at `_renewal_cutoff`. Only the answer of the plain call can stop listening.
+        """One renewal turn with the held fence (C24.3, R-4, H19). The call's time limit is cut at
+        `_renewal_cutoff`.
         """
-        import doorbell
-        from listener import Refused as APIRefused
-        from reconnect import RETRY, classify
-
-        push = self.push
-        self.shortened = False
-        cutoff = self._renewal_cutoff()
-        started = time.monotonic()
-        result = None
-        if self.confirm_pending:
-            result = self._confirm(st, cutoff)
-        elif not self.plain_only and push.probe.may_try():
-            result = self._signal_renewal(st, cutoff)
-        if result is None:
-            started = time.monotonic()
-            try:
-                result = self._plain_renewal(st, cutoff, False)
-            except APIRefused as error:
-                if self.signal_failed and classify(error) == RETRY:
-                    self.plain_only = True
-                raise
-            self.plain_only = False
-            if self.signal_failed:
-                self.signal_failed = False
-                self.fallbacks += 1
-                if self.fallbacks >= FALLBACKS_TO_REST:
-                    self.fallbacks = 0
-                    push.probe.unsupported()  # an hour without the signal call
-        flag_off = isinstance(result, doorbell.Renewal) and result.signal is None
-        if flag_off and not result.signal_invalid:
-            # Flag off (H19): the plain lease keeps the 0.4.1 renewal timing.
-            push.renewed(doorbell.Lease(*result[:3]))
-            if result.behind:
-                push.request_replay("behind")
-        else:
-            push.renewed(result)
-        self.long_lease = push.deadline - started > LONG_LEASE_SECONDS
+        self.push.renewed(self._plain_renewal(st, self._renewal_cutoff()))
         self.renew_soon = False
         self._sync()
         self.confirm()
 
-    def _confirm(self, st, cutoff):
-        """`CohortedRenewListener` after a refused signal call. A lease means that the server has
-        no signal method.
-        """
-        from listener import Refused as APIRefused
-        from reconnect import RETRY, classify
-
-        try:
-            found = self._plain_renewal(st, cutoff, True)
-        except APIRefused as error:
-            if classify(error) == RETRY:
-                self.confirm_pending = True
-            else:
-                self.confirm_pending = False
-            raise
-        self.confirm_pending = False
-        self.plain_only = False
-        self.push.probe.unsupported()
-        return found
-
     def _after_renewal(self, st) -> None:
-        """Channel handling after a renewal (B8-8): no signal retires the channel; a new signal is
-        refreshed on the open channel, and a changed topic reopens it.
-        """
-        import doorbell
-        from listener import ListenerFailure
-
-        if self.channel is None or getattr(self.channel, "is_socket", False):
-            return  # the server's own socket needs no token
-        if self.push.signal is None:
-            self._retire()
-            return
-        channel = self.channel
-        try:
-            with self._request(st, HOSTED_DELIVERY_SECONDS, self.deadline):
-                action = channel.refresh(self.push.signal)
-        except ListenerFailure:
-            self._retire_failed()
-            return
-        if action == doorbell.REOPEN:
-            self._retire()
+        """The socket needs no token."""
+        return
 
     def _renewal(self, store, st) -> None:
         """A scheduled renewal. A retry-type failure while the lease is live does not stop
@@ -1551,32 +1391,17 @@ class LiveDelivery:
 
     def _renewal_failed(self, error) -> None:
         """Plan the next try (B8-24, C26.3, R-6). A plain 30 s lease gets none: it is delivered
-        on until nearly over. A push lease is retried 5, 30, 120 and 300 s after each failure.
+        on until nearly over.
         """
-        from reconnect import BACKOFF_SECONDS
-
-        step = BACKOFF_SECONDS[min(self.retry_index, len(BACKOFF_SECONDS) - 1)]
         waited = self._mark_failure(error)
         self.retry_index += 1
         self.renewal_failing = True
         self.next_poll = 0.0  # the 1 s poll starts now (never two reads in one second)
-        now = time.monotonic()
         self.retry_error = error
         self.retry_at = None
-        if self.long_lease:
-            if waited is not None:
-                self.retry_at = self.hold_until  # also past the lease's renewal point
-            else:
-                latest = self.push.deadline - self._call_limits()[1] - 1
-                at = min(now + step, latest)
-                if at >= now + LEASE_SPACING_SECONDS:
-                    self.retry_at = at
         # Release and acquire again only after a server answer that asked for no wait (C27.1).
         self.release_wanted = waited is None and _server_fault(error)
-        # A lease that B8-27 has just shortened is polled instead.
-        self.gave_up = (
-            waited is None and not (self.long_lease or self.shortened) and _unanswered(error)
-        )
+        self.gave_up = waited is None and _unanswered(error)
 
     def _lease_ending(self, store, st) -> bool:
         """A renewal has failed and the lease is nearly over (C26.1). After a server answer: close,
