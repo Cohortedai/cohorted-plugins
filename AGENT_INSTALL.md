@@ -2,7 +2,7 @@
 
 This file is for the AI agent. The user gave you the prompt from the README or the Getting started page.
 
-Version 0.13.1.
+Version 0.14.0.
 
 The owner name is exactly `Cohortedai` and the repo is `cohorted-plugins`. If the user's link differs, stop and tell the user.
 
@@ -69,13 +69,13 @@ Tell the user to restart the app and to install Cohorted from the Plugins Direct
 
 Check: the installed copy has `scripts/wake_control.py` and no `hooks` folder.
 
-For `$listen`, tell the user that Codex must run it outside the sandbox. When Codex asks for approval to run `wake_control.py` outside the sandbox, the user approves it. The 0.11.1 skills always ask, and a sandbox error now says so.
+For `$cohorted:listen`, tell the user that Codex must run it outside the sandbox. When Codex asks for approval to run `wake_control.py` outside the sandbox, the user approves it. The 0.11.1 skills always ask, and a sandbox error now says so.
 
-The plugin has no hooks. Its scripts make no network call until you start listening. After that they connect only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). The listener keeps one connection open to that server. The server uses it to say that a message waits. If the connection cannot open, the listener checks the server on a timer. They also start your own `codex` program to queue wake notices in the chat.
+The plugin has no hooks. Its scripts make no network call until listening starts. After that they connect only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). The listener keeps one connection open to that server. The server uses it to say that a message waits. If the connection cannot open, the listener checks the server on a timer. They also start your own `codex` program to queue wake notices in the chat.
 
 ### Update
 
-1. Tell the user to stop listening in every chat (`$stop`).
+1. Tell the user to stop listening in every chat (`$cohorted:stop`).
 2. Run:
 
 ```sh
@@ -89,7 +89,7 @@ codex plugin marketplace upgrade cohorted
 
 Do not run an install command for Antigravity. Tell the user to use the download path on the Getting started page (a zip with its SHA-256), and stop. The `antigravity/` folder in the repo holds the same files. To update, the user downloads the new zip and runs the install lines on the Getting started page again.
 
-Version 0.13.1 has five hooks in `hooks.json` at the plugin root: `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse` and `Stop`. Each hook run adds one line to `~/.gemini/cohorted-listener-state/hooks.log`. Do not open that file (rule 13). The hook asks before a `code_run` script that can write, unless `code_run` is set to "Always allow" or the user turns off the `cohorted` hook group in Customizations. The IDE may not run plugin hooks. If the user sees no log line, tell the user that the plugin README has a block to paste into `~/.gemini/config/hooks.json` by hand. Never write that file yourself.
+Version 0.14.0 has five hooks in `hooks.json` at the plugin root: `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse` and `Stop`. Each hook run adds one line to `~/.gemini/cohorted-listener-state/hooks.log`. Do not open that file (rule 13). The hook asks before a `code_run` script that can write, unless `code_run` is set to "Always allow" or the user turns off the `cohorted` hook group in Customizations. The IDE may not run plugin hooks. If the user sees no log line, tell the user that the plugin README has a block to paste into `~/.gemini/config/hooks.json` by hand. Never write that file yourself.
 
 The plugin has hooks (`hooks.json`). They run a Python script (`scripts/receiver.py`) at session start, before each model call, before and after each Cohorted.ai tool call, and when the agent stops. The hooks make no network call. The script makes no network call until you start listening. After that it connects only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). The listener keeps one connection open to that server. The server uses it to say that a message waits. If the connection cannot open, the listener checks the server on a timer.
 

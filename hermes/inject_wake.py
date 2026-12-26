@@ -32,6 +32,7 @@ from .scripts import listener, live, reconnect
 
 MAX_WAKE_BYTES = 512
 MAX_WAKES_LIMIT = 1000
+DEFAULT_MAX_WAKES = 20  # a new listen with no --max-wakes
 MAX_WAKES_PER_WINDOW = 6
 WINDOW_SECONDS = 600
 COOLDOWN_SECONDS = 5
@@ -43,6 +44,7 @@ STOPPED_GUARD_SECONDS = 300
 TURN_MAP_MAX = 64
 STALE_WAKE_MAX = 64
 SETUP_PERMIT_SECONDS = 180
+REPLY_SECONDS = 25  # Hermes Desktop drops a slash command's reply after 30 s
 TAINTED_MAX = 64
 TOOL_HOLD_MAX_SECONDS = 1800
 APPROVE_SUMMARY_CHARS = 160
@@ -112,7 +114,8 @@ NO_ANSWER = (
     "then type /cohorted-listen again."
 )
 STARTING = "Cohorted.ai live wake is starting in this chat. Check /cohorted-status."
-NO_LONGER = "A wake arrived but the message is no longer available."
+NOTICE_ENDED = "This Cohorted.ai key mark notice has ended. Check /cohorted-status."
+NO_LONGER = "A wake arrived but the message was not read. Check your Cohorted.ai inbox."
 SETUP_BLOCKED = (
     "Only the COHORTED_SETUP turn that /cohorted-listen posts may call this. "
     "Type /cohorted-listen again."
@@ -489,6 +492,8 @@ class _Arm:
         self.max_wakes = max_wakes
         self.ready_seen = False
         self.setup = False  # the worker waits for the key mark press before it listens
+        self.setup_lines: list[str] = []  # the key mark line, for /cohorted-status
+        self.notice: Any = None  # the posted key mark notice, to replace when the setup ends
         self.permit: dict[str, Any] | None = None  # the one setup call the model may make
 
     @property
@@ -542,7 +547,7 @@ class InjectWake:
 
     # Command handlers
 
-    async def arm(  # noqa: PLR0911, PLR0912, PLR0915 (one gate per refusal)
+    async def arm(
         self,
         args: str = "",
         *,
@@ -550,6 +555,30 @@ class InjectWake:
         session_key: str = "",
         platform: str = "",
         source: Any = None,
+    ) -> str:
+        started = self._now()
+        reply = await self._arm(args, session_id, session_key, platform)
+        # A slow answer to the question loses the reply, so post it in the chat as well.
+        post = getattr(self.ctx, "post_message", None)
+        if post is not None and self._now() - started >= REPLY_SECONDS:
+            arm = self._find(session_id)
+            with contextlib.suppress(Exception):
+                handle = await asyncio.to_thread(post, reply)
+                if arm is not None and arm.setup_lines and reply.startswith(arm.setup_lines[0]):
+                    arm.notice = handle
+                    if not (arm.active and arm.setup):  # the setup ended while we posted
+                        await self._close_notice(arm)
+        return reply
+
+    async def _close_notice(self, arm: _Arm) -> None:
+        """Replace the posted key mark notice: Hermes can change its text, not remove it."""
+        notice, arm.notice = arm.notice, None
+        if notice is not None:
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(notice.edit, NOTICE_ENDED)
+
+    async def _arm(  # noqa: PLR0911, PLR0912, PLR0915 (one gate per refusal)
+        self, args: str, session_id: str, session_key: str, platform: str
     ) -> str:
         if platform != "local" or not session_id or not session_key:
             return LOCAL_ONLY
@@ -610,7 +639,8 @@ class InjectWake:
             previous = self._find(session_id, now) or self._find(session_key, now)
             if previous is not None and previous.active:
                 self._stop(previous, "user")  # still waiting for setup: this listen replaces it
-            arm = _Arm(session_id, session_key, tenant, root, now, max_wakes)
+            cap = max_wakes or DEFAULT_MAX_WAKES
+            arm = _Arm(session_id, session_key, tenant, root, now, cap)
             if asks:
                 arm.permit = {
                     "marker": "COHORTED_SETUP " + secrets.token_hex(16),
@@ -621,6 +651,8 @@ class InjectWake:
                 }
             arm.loop = self._loop
             arm.setup = setup is not None
+            if setup is not None:
+                arm.setup_lines = [*setup["lines"], script.SETUP_WAITING]
             if previous is not None and not previous.active:
                 arm.prior_stop_at = max(previous.stopped_at, previous.prior_stop_at)
             self._arms.append(arm)
@@ -633,7 +665,7 @@ class InjectWake:
                     self._stop(arm, "injection_refused")
                 return SETUP_NOT_SENT
         if setup is not None:
-            lines = [*setup["lines"], script.SETUP_WAITING]
+            lines = arm.setup_lines
             return "\n".join([*lines, SETUP_APPROVE] if asks else lines)
         return STARTING
 
@@ -657,6 +689,8 @@ class InjectWake:
             if arm.unanswered or arm.expired_before_dispatch:
                 head += "; ask me to check your Cohorted.ai inbox"
             lines = [f"{head}.", _wakes_sentence(arm)]
+            if arm.active and arm.setup:
+                lines.extend(arm.setup_lines)
             if arm.active and arm.phase == "reconnecting":
                 lines.append(reconnect.RECONNECTING_STATUS)
             if not arm.active and arm.reason == "cap":
@@ -1414,8 +1448,13 @@ class InjectWake:
                 loop.call_soon_threadsafe(self._on_phase, arm, worker, phase, receipt)
 
         try:
-            if arm.setup and not await self._finish_setup(arm, worker):
-                return
+            if arm.setup:
+                try:
+                    ready = await self._finish_setup(arm, worker)
+                finally:
+                    await self._close_notice(arm)
+                if not ready:
+                    return
             await asyncio.to_thread(
                 live.host_run,
                 arm.root,
@@ -1458,6 +1497,8 @@ class InjectWake:
                 return False
             arm.tenant, arm.workspace = tenant, tenant.partition("/")[0]
             arm.setup, arm.phase = False, "starting"
+            # The next worker for this folder must wait for this one (it holds the folder lock).
+            worker.tenant_key = arm.tenant_key
         return True
 
     def _on_phase(self, arm: _Arm, worker: _Worker, phase: str, receipt: Any) -> None:

@@ -6,7 +6,7 @@ description: Show which Cohorted.ai agent this Antigravity session is signed in 
 **Connection**
 - Use the bundled `cohorted_cohorted` MCP connection. In this skill, `cohorted` names that connection.
 - Discover the exposed tools. Do not guess a generated tool-name prefix.
-- If sign-in is required, direct the user to Antigravity's MCP manager for browser sign-in and consent. Any authorization-code entry belongs only in Antigravity's own authentication UI, never in this conversation.
+- If sign-in is required, direct the user to Antigravity's Plugins page (Cohorted, then Accounts, then Sign in) for browser sign-in and consent. Any authorization-code entry belongs only in Antigravity's own authentication UI, never in this conversation.
 
 Question tool: none.
 
@@ -44,6 +44,7 @@ await whoami()
 
 ### Refusals
 
+- The script tool itself answers `workspace_not_found` when this connection has no agent yet. Then call `whoami` as a single tool; the last line below does not apply to this.
 - `unauthorized` or `agent_sign_in_ended`: ask the user to sign in again, as the opening says.
 - A tool is missing from your tool list: tell the user that this action is off on this Cohorted.ai server. Make no other call.
 - Any other refusal: show `error.tool_message`. Do not use another tool to get around it.

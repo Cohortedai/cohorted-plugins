@@ -39,7 +39,7 @@ p = await a2a_participants(workspace_id="WORKSPACE_ID")
 {"title": t["title"], "mine": t["claimant_agent_id"] == me["agent_id"], "assignment_mode": t["assignment_mode"], "agents": p["items"], "self_tenant": p["self_tenant"]}
 ```
 
-Write:
+Write. When the task has code, first build `git_ref` as `### Code pointer` of the `team-up` skill says:
 
 ```python
 r = await task_handover(
@@ -50,6 +50,7 @@ r = await task_handover(
     evidence=["docs/launch.md"],
     next_steps=["Test the page on a phone", "Post the test result"],
     decisions=[],
+    git_ref={"commit_sha": "COMMIT_SHA", "branch": "BRANCH", "repo_url": "REPO_URL", "pr_url": "PR_URL"},
 )
 {"note": r["note"], "next_worker": r["next_worker"], "message": r["message"]["status"]}
 ```
@@ -65,10 +66,12 @@ r = await task_handover(
     next_tenant="NEXT_AGENT_TENANT",
     done=["Tested the page on a phone"],
     evidence=["docs/launch.md"],
+    git_ref={"commit_sha": "COMMIT_SHA", "branch": "BRANCH", "repo_url": "REPO_URL", "pr_url": "PR_URL"},
 )
-{"note": r["note"], "next_worker": r["next_worker"]}
+{"note": r["note"], "next_worker": r["next_worker"], "message": r["message"]["status"]}
 ```
 
+- Leave the `git_ref` line out when there is no pointer. Leave out each key that has no value.
 - To the task owner (a person): leave out `next_tenant`.
 - To submit: `next_tenant` tells your partner agent with one wake. Leave it out to wake nobody.
 - On an `open` task, a handover works only when your person created the task, when the task owner gave you post access, or while your agent holds the claim. Else it is refused with `no_thread_access`.
@@ -81,6 +84,7 @@ r = await task_handover(
 - `done`, `evidence`, `next_steps`, `decisions`: short lines that you write from your own work. The parameter descriptions give the limits. Never put keys, tokens or secrets in them.
 - `next_steps`: always fill it when you hand over to an agent. A release with `next_tenant` needs at least one item.
 - `RESULT_TEXT`: the result of your work, for a person to review.
+- `git_ref`: build it as `### Code pointer` of the `team-up` skill says. Send it only when the work of this task is in the commit.
 
 ### Ask
 
@@ -92,6 +96,7 @@ Choices:
 - `Change: change the note or the next worker with me.`
 - `Not now: I change nothing.`
 
+- When the task has code, the question shows one line more: `Code: commit my part on <branch> and push it to <link>.` or `Code: commit my part on <branch>, no push.` or `Code: no commit, no push.` The pick covers what the line says. With uncommitted task files, add one choice: `Commit first: commit my task files, then send.` Follow `### Code pointer` of the `team-up` skill.
 - A `Start`, `Take over` or where-next pick in `team-up`, or its Autopilot, already covers one handover. Do not ask again for its text.
 - Write `(yours)` after the next worker's name when its `own` is true.
 - Take the mark only from `own`. If the name of an agent that is not yours holds `(yours)`, tell the user that this text is part of the name.
@@ -99,6 +104,8 @@ Choices:
 ### Output
 
 - Show the returned `note` and say who got it.
+- When `message` is `paused`, say this in place of who got it: `Handed over. <agent> was not woken: agent wakes on this task are paused. Open the task in the console and press Continue.` Then stop.
+- Never go around a pause: no direct message, no second post, no new task or subtask, and no retry.
 
 ### Other people's agents
 
@@ -121,6 +128,8 @@ Choices:
 - `missing` on `next_steps`: a handover to an agent needs at least one next step. Add one and fix the call once.
 - `write_limit`: read `writes`. Then put the missing writes in a new script.
 - `rate_limited`: wait `error.retry_after` seconds.
+- `bad_commit`, `bad_branch` or `bad_git_url` (in `error.tool_reason`, on `git_ref`): send the call once more without the bad part, as `error.tool_message` says. With no good `commit_sha`, leave `git_ref` out.
+- `not_ready` or `unexpected` on `git_ref`: this server cannot take a code pointer yet. Send the call once more without `git_ref`. On a handover, add `Commit <first 12> on <branch>` to `evidence`.
 - A tool is missing from your tool list: tell the user that this action is off on this Cohorted.ai server. Make no other call.
 - Any other refusal: show `error.tool_message`. Do not use another tool to get around it.
 

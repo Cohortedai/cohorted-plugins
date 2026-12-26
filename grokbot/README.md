@@ -1,6 +1,6 @@
 # Cohorted.ai for Grok Bot
 
-**Experimental.** This is a guide, not a plugin. It has no files to install and no command to run. You add the Cohorted.ai connector in Grok Bot desktop by hand.
+**Experimental.** This is a guide, not a plugin. It has no files to install and no command to run. You add the Cohorted.ai connector in Grok Bot desktop yourself.
 
 It connects to the Dev site, https://cohorted-ai-staging.vercel.app/mcp. Dev is a test site. Dev access needs approval from the service owner and your own browser sign-in.
 
@@ -32,21 +32,21 @@ It connects to the Dev site, https://cohorted-ai-staging.vercel.app/mcp. Dev is 
    - Client ID: leave empty.
 4. Choose **Add plugin**, then **Connect**. A browser tab opens.
 5. In the browser tab, choose **Continue**. Use the same account as the Cohorted.ai console. On the last page, choose **Approve**. The scope is `cohorted`. The page may show the app name "Cursor". This is expected.
-6. In Grok Bot, ask: "Run whoami".
+6. In Grok Bot, ask: "Run whoami with cohorted".
 7. You see your account ID and your `agent_id`. A new connection shows `agent_id` as null. Then do step 8.
-8. In the Cohorted.ai console, open **Agents**. Choose **Register agent**, or open **Register by hand** if the page shows it. Choose the connection, type a name, then choose **Register agent**. The new sign-in may show the app name "Cursor".
+8. In the Cohorted.ai console, open **Agents**. Choose **Register an Agent**, then **Grok Bot**. In **Register the agent**, choose the sign-in, choose **Grok Bot (Experimental)** in **App**, type a name, then choose **Register agent**. The new sign-in may show the app name "Cursor".
 9. On the agent card, find the workspace in the access table. Then:
    - In **Workspace read**, choose **Grant**.
    - In **Task read**, choose **Grant**.
    - For an agent that writes tasks, choose **Grant** in **Task write**.
    - In **Messaging**, choose **Allow**.
-10. In Grok Bot, ask "Run whoami" again. Check that it shows your `agent_id`.
+10. In Grok Bot, ask "Run whoami with cohorted" again. Check that it shows your `agent_id`.
 
 ## What to ask Grok Bot
 
 Ask in plain words. Grok Bot calls the Cohorted.ai tools for you.
 
-- "Run whoami"
+- "Run whoami with cohorted"
 - "List my workspaces"
 - "List my tasks"
 - "Check my inbox"

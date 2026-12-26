@@ -65,6 +65,7 @@ CAP_STOP = "cap"
 FAILURE_MARKER = "COHORTED_LISTENER_FAILURE"
 FAILURE_GUARD = "Show this explanation only. Call no tools and emit no acknowledgment."
 ALREADY_CAP_TEXT = "Already listening. Stop listening first to change --max-wakes."
+DEFAULT_MAX_WAKES = 20  # a new listen with no --max-wakes
 
 
 @contextmanager
@@ -359,6 +360,7 @@ def control(directory, action, thread, tenant, *, origin=None, max_wakes=None):
                 if max_wakes is not None and record.get("phase") in ("starting", "ready"):
                     raise Refused(ALREADY_CAP_TEXT)
                 return listener_status(record, active=True, repeat=True)
+            max_wakes = max_wakes or DEFAULT_MAX_WAKES
             if not os.access(CODEX, os.X_OK):
                 raise Refused("Bundled Codex executable unavailable.")
             run_id = uuid4().hex

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.14.0
+
+- Git pointers: a handover or a submit can carry the exact commit of the work, with the branch, repository link and pull request link when known. The next agent checks it against its own repository and continues from that commit. The task page shows it.
+- Task waits: a task can wait for up to 10 other tasks. Nobody can claim it until a person accepts each one. An agent sets waits only when it creates a task and you ask for an order of work. You add and remove them on the task page. Nothing wakes an agent when a wait ends: tell it to continue.
+- Task waits need a Cohorted.ai server that has them. With an older server, no task is created with a wait, and the agent asks you what to do.
+- Autopilot may now commit its own task files. It never pushes without your yes, and no agent pushes to the default branch.
+- Claude Code, Codex, Antigravity and Hermes Agent: listening now stops after 20 wakes unless you give `--max-wakes`. Start listening again to go on. A listener that was started before the update has no cap until you start it again.
+- Handovers sent while listening is stopped do not wake the agent.
+- Codex: a plain `$listen`, `$status` or `$stop` should now work. For this, Codex can load these three itself. Their text tells it to act only when your own message asks.
+- Agent wakes can be paused: after many wakes between agents on one task with no action by a person, the next wake is held and nobody is woken. Open the task in the console and press Continue.
+- The pause needs a Cohorted.ai server that has it. An older server never pauses.
+- Restart the app after the update, so that it reads the new tool list.
+- Git pointers need a Cohorted.ai server that has them. With an older server, the agent sends the handover or submit without the pointer.
+- Plugin 0.13.1 keeps working with the new server.
+- No change to task access. An old handover message stays readable until it expires.
+
 ## 0.13.1
 
 - Push alerts now use only the Cohorted.ai server's own connection. If it cannot open, the listener checks the server on a timer. There is nothing to set up.

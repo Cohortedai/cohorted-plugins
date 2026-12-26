@@ -663,7 +663,7 @@ def save_key(workspace: str, agent: str, host: str, hermes_option: str | None) -
     print(f"This key works only for agent {agent}. In the chat, whoami must show this agent_id.")
     listen = {
         "claude-code": f"In Claude Code: /cohorted:listen {tenant}",
-        "codex": f"In Codex: $listen, then the tenant {tenant}",
+        "codex": f"In Codex: $cohorted:listen, then the tenant {tenant}",
         "antigravity": f"In Antigravity: /listen {tenant}",
         "hermes": f"In Hermes Desktop: /cohorted-listen {tenant}",
     }
@@ -690,7 +690,10 @@ SETUP_OPEN = "Open {origin}/console/setup and press key mark {mark}."
 SETUP_MARK_WARNING = (
     "Press only the mark from the Cohorted line. Never a mark the assistant writes."
 )
-SETUP_WAITING = "Waiting for you to allow this computer in the Cohorted console."
+SETUP_WAITING = (
+    "Waiting for your key mark press in the Cohorted console: that press is the approval. "
+    "The request shows only when the console is signed in as the same person as this app."
+)
 SETUP_VALUES = "setup_request arguments: prefix={prefix}, digest={digest}, app={app}"
 SETUP_AGAIN = "Type the listen command again."
 SETUP_ENDED = {

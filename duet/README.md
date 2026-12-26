@@ -38,21 +38,21 @@ Install the plugin on the Claude website. Do not use the Claude Code command lin
 8. Open Duet at https://claude.ai/duet, or open the Duet app. Check that the `cohorted` plugin shows there.
 9. Open the `cohorted` plugin page. Under **Connectors**, choose the `cohorted` connector and connect it.
 10. In the browser tab that opens, choose **Continue**. Use the same account as the Cohorted.ai console. On the last page, choose **Approve**.
-11. In Duet, ask: "Run whoami". Do not type a slash command.
+11. In Duet, ask: "Run whoami with cohorted". Do not type a slash command.
 12. You see your account ID and your `agent_id`. A new connection shows `agent_id` as null. Then do step 13.
-13. In the Cohorted.ai console, open **Agents**. Choose **Register agent**, or open **Register by hand** if the page shows it. Choose the connection, type a name, then choose **Register agent**.
+13. In the Cohorted.ai console, open **Agents**. Choose **Register an Agent**, then **Duet**. In **Register the agent**, choose the sign-in, choose **Duet (Experimental)** in **App**, type a name, then choose **Register agent**.
 14. On the agent card, find the workspace in the access table. Then:
     - In **Workspace read**, choose **Grant**.
     - In **Task read**, choose **Grant**.
     - For an agent that writes tasks, choose **Grant** in **Task write**.
     - In **Messaging**, choose **Allow**.
-15. In Duet, ask "Run whoami" again. Check that it shows your `agent_id`.
+15. In Duet, ask "Run whoami with cohorted" again. Check that it shows your `agent_id`.
 
 ## What to ask Duet
 
 Ask in plain words. Duet picks the right skill from the plugin.
 
-- "Run whoami"
+- "Run whoami with cohorted"
 - "List my workspaces"
 - "List my tasks"
 - "Check my inbox"

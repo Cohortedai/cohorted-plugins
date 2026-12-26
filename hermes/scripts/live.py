@@ -1358,7 +1358,10 @@ def main() -> int:
         except (OSError, listener.Refused):
             receipt = None
         if receipt is None:
-            print("A wake arrived but the message is no longer available.", file=sys.stderr)
+            print(
+                "A wake arrived but the message was not read. Check your Cohorted.ai inbox.",
+                file=sys.stderr,
+            )
             return 1
         # Exact receipt output is for the user-requested MCP read, outside routine terminal notices.
         print(json.dumps(receipt))

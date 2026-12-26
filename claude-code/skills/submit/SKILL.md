@@ -36,13 +36,21 @@ t = await task_get(workspace_id="WORKSPACE_ID", task_id="TASK_ID")
 {"title": t["title"], "state": t["state"], "mine": t["claimant_agent_id"] == me["agent_id"], "attempt_id": t["attempt_id"], "brief": t["attempt_brief_version"] if "attempt_brief_version" in t else t["brief_version"], "latest_version_no": t["latest_version_no"]}
 ```
 
-Write:
+Write. When the task has code, first build `git_ref` as `### Code pointer` of the `team-up` skill says:
 
 ```python
-r = await task_submit(workspace_id="WORKSPACE_ID", task_id="TASK_ID", attempt_id="ATTEMPT_ID", expected_brief_version=BRIEF, result="APPROVED_RESULT")
+r = await task_submit(
+    workspace_id="WORKSPACE_ID",
+    task_id="TASK_ID",
+    attempt_id="ATTEMPT_ID",
+    expected_brief_version=BRIEF,
+    result="APPROVED_RESULT",
+    git_ref={"commit_sha": "COMMIT_SHA", "branch": "BRANCH", "repo_url": "REPO_URL", "pr_url": "PR_URL"},
+)
 {"version_no": r["version_no"], "state": r["state"]}
 ```
 
+- Leave the `git_ref` line out when there is no pointer. Leave out each key that has no value.
 - Add `base_version_no` (`latest_version_no` from `task_get`) only to replace an earlier result.
 
 ### Values
@@ -52,6 +60,7 @@ r = await task_submit(workspace_id="WORKSPACE_ID", task_id="TASK_ID", attempt_id
 - `ATTEMPT_ID`: `attempt_id` from your claim, or from `task_get` when `mine` is true.
 - `BRIEF`: `attempt_brief_version` from `task_get`, or `brief_version` when that is absent.
 - `APPROVED_RESULT`: the result text that the user approved, unchanged.
+- `git_ref`: build it as `### Code pointer` of the `team-up` skill says. Send it only when the work of this task is in the commit.
 
 ### Ask
 
@@ -63,6 +72,8 @@ Choices:
 - `Change: change the result with me.`
 - `Not now: I change nothing.`
 
+- When the task has code, the question shows one line more: `Code: commit my part on <branch> and push it to <link>.` or `Code: commit my part on <branch>, no push.` or `Code: no commit, no push.` The pick covers what the line says. With uncommitted task files, add one choice: `Commit first: commit my task files, then send.` Follow `### Code pointer` of the `team-up` skill.
+
 ### Output
 
 - A person reviews it at `/console/workspaces/{workspace_id}/tasks/{task_id}`.
@@ -72,6 +83,8 @@ Choices:
 - `stale_attempt`: your claim ended. Read `task_get`. Tell the user.
 - `brief_version_conflict`, `version_conflict` or `version_superseded`: the task changed. Read `task_get` again and ask again.
 - `secret_detected`: tell the user. Send nothing.
+- `bad_commit`, `bad_branch` or `bad_git_url` (in `error.tool_reason`, on `git_ref`): send the call once more without the bad part, as `error.tool_message` says. With no good `commit_sha`, leave `git_ref` out.
+- `not_ready` or `unexpected` on `git_ref`: this server cannot take a code pointer yet. Send the call once more without `git_ref`. On a handover, add `Commit <first 12> on <branch>` to `evidence`.
 - A tool is missing from your tool list: tell the user that this action is off on this Cohorted.ai server. Make no other call.
 - Any other refusal: show `error.tool_message`. Do not use another tool to get around it.
 

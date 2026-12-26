@@ -109,6 +109,8 @@ That should return the same 25 tools: `whoami`, `workspace_list`,
 `a2a_reply`, `a2a_request_input`, `a2a_resume`, `a2a_fetch_delivery`,
 `a2a_get`, `a2a_cancel`, and `code_run`.
 
+`task_submit` takes an optional `git_ref` (a commit that holds the work, with an optional branch and links). Send it only for work in that commit, never push without a yes, and check the exact commit, not the branch name.
+
 Add only the read-only ones they actually need to `ALLOWED_TOOLS` in
 `client.py`. The verified starting set is:
 

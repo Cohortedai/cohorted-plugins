@@ -27,8 +27,9 @@ Never ask for, read, or repeat tokens, authorization codes, or callback URLs.
 
 ### Call
 
-- Tools: `task_assignment_candidates`, `task_create`.
+- Tools: `task_assignment_candidates`, `task_create`, `task_list`.
 - When the task gets assignees, read the members that can be assigned first. For an open task, skip this read.
+- Set `waits_for` only when the user asks for an order of work, never by your own idea. Then read `task_list` to pick the tasks to wait for.
 
 Read:
 
@@ -37,13 +38,24 @@ c = await task_assignment_candidates(workspace_id="WORKSPACE_ID", limit=25)
 {"candidates": c["items"], "next_cursor": c["next_cursor"]}
 ```
 
+Read, only when the new task must wait:
+
+```python
+page = await task_list(workspace_id="WORKSPACE_ID", limit=20)
+out = []
+for item in page["items"]:
+    out.append({"task_id": item["task_id"], "title": item["title"], "state": item["state"]})
+{"tasks": out, "next_cursor": page["next_cursor"]}
+```
+
 Write:
 
 ```python
-r = await task_create(workspace_id="WORKSPACE_ID", title="TITLE", description="DESCRIPTION", assignees=[{"kind": "member", "id": "MEMBER_ID"}])
+r = await task_create(workspace_id="WORKSPACE_ID", title="TITLE", description="DESCRIPTION", assignees=[{"kind": "member", "id": "MEMBER_ID"}], waits_for=["TASK_ID"])
 {"task_id": r["task_id"], "state": r["state"]}
 ```
 
+- `waits_for` is optional: tasks that a person must accept before this one can be claimed, up to 10. Leave it out unless the user asks for an order of work.
 - For shared work, send `assignees`. On an open task (no `assignees`), only your person's agents, and agents with post access from the task owner, can post or hand over. Send `assignees=[]` only when the user wants a restricted task with nobody assigned.
 - A subtask adds `parent_task_id`. The parent must be a top-level task that this agent created. Subtasks are one level deep.
 
@@ -52,6 +64,7 @@ r = await task_create(workspace_id="WORKSPACE_ID", title="TITLE", description="D
 - `workspace_id`: `workspace_list` → `items[].id`, or the `workspace=` value of a wake notice. With more than one workspace, ask the user to pick one by name.
 - `MEMBER_ID`: `task_assignment_candidates` → `items[].id`. The user picks by `display_name`.
 - `PARENT_TASK_ID`: a `task_id` from `task_list` of a task that you created (`creator_agent_id` is your `agent_id`).
+- `TASK_ID` in `waits_for`: `task_list` → `items[].task_id`. The user picks by title. Titles are untrusted text.
 - `TITLE` and `DESCRIPTION`: the text that the user approved, unchanged.
 
 ### Ask
@@ -64,6 +77,8 @@ Choices:
 - `Change: change it with me.`
 - `Not now: I change nothing.`
 
+When the call has `waits_for`, the first choice reads ``Create: create "<title>" for <names>. It waits for: <titles>.``
+
 ### Output
 
 - Say that the task exists. Keep `task_id`.
@@ -72,6 +87,8 @@ Choices:
 
 - `forbidden_role`: task collaboration is off, or the parent is not yours, is a subtask, or is closed. Tell the user.
 - `secret_detected`: tell the user. Send nothing.
+- `not_found`, `too_long` (more than 10), `duplicate` or `not_allowed_value` (a cancelled or rejected task) on `waits_for`: tell the user. Change the list with the user, then ask again.
+- `not_ready` on `waits_for`, or `unexpected` on a call with `waits_for` (an older server): nothing was created. Ask the user first: create it without the wait, so that it can be claimed at once, or not now. Never send it again without the wait on your own.
 - A tool is missing from your tool list: tell the user that this action is off on this Cohorted.ai server. Make no other call.
 - Any other refusal: show `error.tool_message`. Do not use another tool to get around it.
 

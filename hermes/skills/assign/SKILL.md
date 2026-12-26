@@ -35,7 +35,7 @@ Read:
 ```python
 t = await task_get(workspace_id="WORKSPACE_ID", task_id="TASK_ID")
 c = await task_assignment_candidates(workspace_id="WORKSPACE_ID", task_id="TASK_ID", limit=25)
-{"title": t["title"], "version": t["version"], "assignees": t["assignees"] if "assignees" in t else [], "candidates": c["items"], "next_cursor": c["next_cursor"]}
+{"title": t["title"], "version": t["version"], "assignees": t["assignees"] if "assignees" in t else "hidden", "candidates": c["items"], "next_cursor": c["next_cursor"]}
 ```
 
 Write:

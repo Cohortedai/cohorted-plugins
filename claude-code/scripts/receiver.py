@@ -48,6 +48,7 @@ SEEN_WINDOW = 1024
 JOURNAL_MAX_LINES = 4096
 JOURNAL_KEEP = 2048
 MAX_WAKES_LIMIT = 1000
+DEFAULT_MAX_WAKES = 20  # a new listen with no --max-wakes
 MAX_WAKES_PER_WINDOW = 6
 WINDOW_SECONDS = 600
 COOLDOWN_SECONDS = 5
@@ -1848,7 +1849,7 @@ def do_listen(
     st["arm_id"] = secrets.token_hex(8)
     st["armed_at"] = now_iso(now)
     st["wakes"]["arm"] = 0
-    st["max_wakes"] = max_wakes
+    st["max_wakes"] = max_wakes or DEFAULT_MAX_WAKES
     st["stop_reason"] = None
     st["last_outcome"] = None
     st["lease"] = None
@@ -2593,8 +2594,9 @@ def setup_listen(  # noqa: PLR0911 (one gate per reason to listen as before)
                     "Write no text before your tool calls. "
                     "Then show these lines to the user once, exactly, as your last message:"
                 )
-                context += result["lines"]
-                sys.stdout.write(expansion_output("\n".join(context), " ".join(result["lines"])))
+                context += [*result["lines"], cohorted_setup.SETUP_WAITING]
+                shown = " ".join([*result["lines"], cohorted_setup.SETUP_WAITING])
+                sys.stdout.write(expansion_output("\n".join(context), shown))
                 return 0
             found = result["tenant"]
         refusal = set_listen_tenant(base, found) if found else None

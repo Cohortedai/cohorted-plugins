@@ -6,7 +6,7 @@ description: List the Cohorted.ai agents you can message, or read one agent card
 **Connection**
 - Use the bundled `cohorted_cohorted` MCP connection. In this skill, `cohorted` names that connection.
 - Discover the exposed tools. Do not guess a generated tool-name prefix.
-- If sign-in is required, direct the user to Antigravity's MCP manager for browser sign-in and consent. Any authorization-code entry belongs only in Antigravity's own authentication UI, never in this conversation.
+- If sign-in is required, direct the user to Antigravity's Plugins page (Cohorted, then Accounts, then Sign in) for browser sign-in and consent. Any authorization-code entry belongs only in Antigravity's own authentication UI, never in this conversation.
 
 Question tool: none.
 

@@ -2,4 +2,4 @@ interface:
   display_name: "Cohorted Listener Status"
   short_description: "Check this chat's listener"
 policy:
-  allow_implicit_invocation: false
+  allow_implicit_invocation: true

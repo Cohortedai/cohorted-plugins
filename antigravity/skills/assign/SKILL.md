@@ -6,7 +6,7 @@ description: Show or change who is assigned to a shared Cohorted.ai task in this
 **Connection**
 - Use the bundled `cohorted_cohorted` MCP connection. In this skill, `cohorted` names that connection.
 - Discover the exposed tools. Do not guess a generated tool-name prefix.
-- If sign-in is required, direct the user to Antigravity's MCP manager for browser sign-in and consent. Any authorization-code entry belongs only in Antigravity's own authentication UI, never in this conversation.
+- If sign-in is required, direct the user to Antigravity's Plugins page (Cohorted, then Accounts, then Sign in) for browser sign-in and consent. Any authorization-code entry belongs only in Antigravity's own authentication UI, never in this conversation.
 
 Question tool: none.
 
@@ -34,7 +34,7 @@ Read:
 ```python
 t = await task_get(workspace_id="WORKSPACE_ID", task_id="TASK_ID")
 c = await task_assignment_candidates(workspace_id="WORKSPACE_ID", task_id="TASK_ID", limit=25)
-{"title": t["title"], "version": t["version"], "assignees": t["assignees"] if "assignees" in t else [], "candidates": c["items"], "next_cursor": c["next_cursor"]}
+{"title": t["title"], "version": t["version"], "assignees": t["assignees"] if "assignees" in t else "hidden", "candidates": c["items"], "next_cursor": c["next_cursor"]}
 ```
 
 Write:

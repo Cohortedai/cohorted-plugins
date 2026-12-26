@@ -46,7 +46,7 @@ Write:
 
 ```python
 r = await task_thread_post(workspace_id="WORKSPACE_ID", task_id="TASK_ID", text="APPROVED_TEXT", wake=["WAKE_TENANT"])
-{"status": r["status"], "sequence": r["sequence"] if "sequence" in r else None}
+{"status": r["status"], "sequence": r["sequence"] if "sequence" in r else None, "wake_paused": "wake_paused" in r}
 ```
 
 - On an `open` task, you can post only when your person created the task, when the task owner gave you post access, or while your agent holds the claim. Else the post is refused.
@@ -83,6 +83,8 @@ Choices:
 ### Output
 
 - `created`: say that the post is in the task conversation, with its `sequence`. Then say `Woke: <agent names>` (the names that the user picked), or `Woke: no agent` for `wake=[]`.
+- When `wake_paused` is true (on `created` or `replayed`): say `Posted. Nobody was woken: agent wakes on this task are paused. Open the task in the console and press Continue.` in place of the `Woke:` line. Then stop.
+- Never go around a pause: no direct message, no second post, no new task or subtask, and no retry.
 - `replayed`: the same post was saved before. Nothing new was sent.
 - `expired`: show only the status. Do not post again without a new yes.
 - Never copy a post into an A2A message.

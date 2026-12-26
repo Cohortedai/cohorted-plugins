@@ -48,6 +48,7 @@ LEGACY_SCHEMA = 3
 LEGACY_NOTICE_LIMIT = 20
 COUNT_LIMIT = 1_000_000
 MAX_WAKES_LIMIT = 1000
+DEFAULT_MAX_WAKES = 20  # a new listen with no --max-wakes
 MAX_WAKES_PER_WINDOW = 6
 WINDOW_SECONDS = 600
 COOLDOWN_SECONDS = 5
@@ -429,7 +430,7 @@ def new_request(directory, run, tenant, conversation, credential, endpoint, max_
         count=0,
         phase="starting",
         reason="",
-        max_wakes=max_wakes,
+        max_wakes=max_wakes or DEFAULT_MAX_WAKES,
         window=[],
         last_dispatch_at=None,
     )
@@ -467,6 +468,8 @@ def setup_start(directory, endpoint, tenant, conversation, max_wakes):
                     },
                 )
                 lines = [*result["lines"], cohorted_setup.SETUP_WAITING]
+                # Antigravity wakes a chat only when the background command ends, not on a press.
+                lines.append("This chat stays quiet after the press. To check, type /status.")
                 if not result["asked"]:
                     lines.append(cohorted_setup.SETUP_VALUES.format(**result["values"]))
                 return {"setup": lines, "run": run, "generation": 1}
