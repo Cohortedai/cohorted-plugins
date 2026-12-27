@@ -22,6 +22,8 @@ openclaw plugins install ./openclaw --no-enable
 openclaw plugins enable cohorted
 ```
 
+Run these in a terminal. `install` asks two yes/no questions, and without a terminal it cancels itself.
+
 **Always use `--no-enable`.** Without it OpenClaw can add `cohorted` to its plugin allow list, and a list with one name switches off every other plugin. If you already use an allow list, add `cohorted` to it yourself. `enable` turns on this plugin only.
 
 Then open a **new chat**, and sign in:
@@ -88,7 +90,7 @@ A question or card left open for a long time can make the message reference too 
 
 Type `/cohorted_stop` and answer open cards first.
 
-- Update: run `git pull` in `cohorted-plugins`, then the install line again with `--force`. Keep `--no-enable`.
+- Update: run `git pull` in `cohorted-plugins`, then the install line again with `--force`. Keep `--no-enable`. It asks one yes/no question, so use a terminal.
 - Remove: `openclaw mcp logout cohorted`, then `openclaw plugins uninstall cohorted`. A switched-off `cohorted` entry can stay in your settings.
 - The key and state stay in `~/.openclaw/cohorted`. To delete them: `rm -rf ~/.openclaw/cohorted`, and revoke the key on the site.
 

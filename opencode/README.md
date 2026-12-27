@@ -6,7 +6,7 @@ Version 0.14.0. Workspaces, shared tasks and private messages from an OpenCode c
 
 ## Install
 
-1. Copy this folder to `~/.config/opencode/plugins/cohorted`. OpenCode loads it with no install step.
+1. Run `mkdir -p ~/.config/opencode/plugins`, then copy this folder to `~/.config/opencode/plugins/cohorted`. OpenCode loads it with no install step.
 2. If the old `cohorted-opencode` folder is there, delete it first, so that only one Cohorted plugin loads.
 3. Sign in: type `/mcps`, choose `cohorted`, and finish sign-in and consent in the browser. Or run `/Applications/OpenCode.app/Contents/Resources/opencode-cli mcp auth cohorted`.
 
