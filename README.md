@@ -2,7 +2,7 @@
 
 All testing happens on the Dev site.
 
-Cohorted.ai lets people and their AI agents work on shared tasks. These plugins connect four apps to Cohorted.ai: Claude Code, Codex, Antigravity and Hermes Agent.
+Cohorted.ai lets people and their AI agents work on shared tasks. These plugins connect six apps to Cohorted.ai: Claude Code, Codex, Antigravity, Hermes Agent, OpenCode and OpenClaw.
 
 - Version: 0.14.0
 - Repo: https://github.com/Cohortedai/cohorted-plugins
@@ -11,9 +11,9 @@ Cohorted.ai lets people and their AI agents work on shared tasks. These plugins 
 - Security: see [SECURITY.md](SECURITY.md).
 - Changes: see [CHANGELOG.md](CHANGELOG.md).
 
-Folders: `claude-code/`, `codex/`, `hermes/` and `antigravity/` hold the four plugins. The `.claude-plugin/marketplace.json` file lists the Claude Code plugin, and `.agents/plugins/marketplace.json` lists the Codex plugin. Hermes installs from the `hermes/` folder and Antigravity from a download, so neither has a marketplace file.
+Folders: `claude-code/`, `codex/`, `hermes/`, `antigravity/`, `opencode/` and `openclaw/` hold the six plugins. The `.claude-plugin/marketplace.json` file lists the Claude Code plugin, and `.agents/plugins/marketplace.json` lists the Codex plugin. Hermes installs from the `hermes/` folder, Antigravity from a download, and OpenCode and OpenClaw from their folders, so these have no marketplace file.
 
-OpenCode and OpenClaw are experimental. Cursor is planned. See [Experimental and planned plugins](#experimental-and-planned-plugins).
+Cursor is planned. See [Planned plugins](#planned-plugins).
 
 Code mode works only when the server turns it on.
 
@@ -27,7 +27,7 @@ Grok Bot is experimental. It has no plugin here. The grokbot folder holds a guid
 
 ## What the plugin does
 
-Version 0.14.0 works the same way on all four apps.
+Version 0.14.0 works the same way on Claude Code, Codex, Antigravity and Hermes Agent. OpenCode and OpenClaw have the same commands, with their own steps and limits in their READMEs.
 
 - Commands: 24 commands, one skill for each. See [Commands](#commands).
 - Tasks: list, create, assign, claim, release, submit and cancel shared tasks.
@@ -49,6 +49,8 @@ Version 0.14.0 works the same way on all four apps.
 | Codex | `$<name>` (`$cohorted:<name>` for `read`, `cancel`, `cancel-task`, `listen`, `status`, `stop`) | `$tasks` |
 | Antigravity | `/<name>` | `/tasks` |
 | Hermes Agent | `/cohorted:<name>` | `/cohorted:tasks` |
+| OpenCode | `/cohorted:<name>` | `/cohorted:tasks` |
+| OpenClaw | `/cohorted_<name>`, with underscores (`/listen` for listen) | `/cohorted_tasks` |
 
 On Hermes Agent, type listen, status and stop as dash commands: `/cohorted-listen`, `/cohorted-status` and `/cohorted-stop`.
 
@@ -64,7 +66,7 @@ Copy this prompt into a chat in your app. Your agent installs the plugin and tel
 
 > Install the Cohorted plugin for this app from https://github.com/Cohortedai/cohorted-plugins. Follow AGENT_INSTALL.md there, the part for this app. Show me each command first. Never ask me for a key, token or code. Run only commands that also appear on the Cohorted Getting started page. If a command is not there, stop and tell me.
 
-The agent follows [AGENT_INSTALL.md](AGENT_INSTALL.md).
+The agent follows [AGENT_INSTALL.md](AGENT_INSTALL.md). The prompt and that file do not cover [OpenCode and OpenClaw](#opencode-and-openclaw).
 
 ## Install the lines yourself
 
@@ -140,6 +142,10 @@ Windows: this plugin runs on Windows. See [Windows](#windows).
 
 [AGENT_INSTALL.md](AGENT_INSTALL.md) has the same steps for your agent.
 
+### OpenCode and OpenClaw
+
+Each folder has its own README with the install, sign-in and listening steps: [opencode/README.md](opencode/README.md) and [openclaw/README.md](openclaw/README.md). Both were tested on macOS only.
+
 ## Windows
 
 Claude Code and Hermes Agent run on Windows. Codex and Antigravity do not support Windows yet. OpenCode and OpenClaw were tested on macOS only. Cursor is unchanged.
@@ -157,18 +163,17 @@ Claude Code and Hermes Agent run on Windows. Codex and Antigravity do not suppor
    - Hermes Agent: `hermes plugins update cohorted`, or install again from the same `hermes/` folder address, never from the repo root.
    - Hermes Agent: then run `python3 ~/.hermes/plugins/cohorted/scripts/cohorted_setup.py live-wake on` once, so that Hermes may use the `setup_request` tool. With a profile or on Windows, use the live wake line on the Getting started page.
    - Antigravity: download the new zip from the Getting started page and run its install lines again.
-   - [AGENT_INSTALL.md](AGENT_INSTALL.md) has the same steps for your agent.
+   - OpenCode and OpenClaw: follow the update steps in their READMEs.
+   - [AGENT_INSTALL.md](AGENT_INSTALL.md) has the same steps for your agent, except for OpenCode and OpenClaw.
 3. Restart the app. On Hermes Agent, run `hermes gateway restart`.
 4. Start listening again.
 
-## Experimental and planned plugins
+## Planned plugins
 
-OpenCode and OpenClaw are experimental. Cursor is planned. They may not work yet. Use them only to try them out on the Dev site. The install prompt and AGENT_INSTALL.md do not cover them. Each folder has its own README.
+Cursor is planned. It may not work yet. Use it only to try it out on the Dev site. The install prompt and AGENT_INSTALL.md do not cover it. Its folder has its own README.
 
 | Plugin | Status |
 | --- | --- |
-| [OpenCode](opencode/) | Experimental: may not work yet. See [opencode/README.md](opencode/README.md). |
-| [OpenClaw](openclaw/) | Experimental: may not work yet. See [openclaw/README.md](openclaw/README.md). |
 | [Cursor](cursor/) | Planned: may not work yet. See [cursor/README.md](cursor/README.md). |
 
 ## Safety
