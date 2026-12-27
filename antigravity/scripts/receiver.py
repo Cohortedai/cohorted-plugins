@@ -13,6 +13,7 @@ import signal
 import stat
 import sys
 import time
+import unicodedata
 from contextlib import contextmanager, suppress
 from http import HTTPStatus
 from pathlib import Path
@@ -1840,8 +1841,11 @@ def hook_pre_tool(payload):
         arguments = call[1]
         if isinstance(arguments, str):  # the docs do not say if `Arguments` is an object or text
             arguments = json.loads(arguments)
-        code = arguments["code"]
-        writes = not isinstance(code, str) or any(name in code for name in HOOK_WRITE_TOOLS)
+        # Python reads look-alike letters as the plain ones; eval and exec can build a name.
+        code = unicodedata.normalize("NFKC", arguments["code"])  # not text: TypeError, so ask
+        writes = bool(re.search(r"\b(?:eval|exec)\b", code, re.ASCII)) or any(
+            name in code for name in HOOK_WRITE_TOOLS
+        )
     except (LookupError, TypeError, ValueError, RecursionError):
         writes = True
     return (HOOK_ASK, "ask-code-run") if writes else (HOOK_ALLOW, "allow")

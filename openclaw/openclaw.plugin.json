@@ -1,0 +1,46 @@
+{
+  "id": "cohorted",
+  "name": "Cohorted.ai",
+  "description": "Cohorted.ai tools, commands and live wakes for OpenClaw.",
+  "version": "0.14.0",
+  "activation": {
+    "onStartup": true
+  },
+  "contracts": {
+    "conversationAccess": [
+      "read"
+    ]
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "skills": [
+    "./skills"
+  ],
+  "mcpServers": {
+    "cohorted": {
+      "url": "https://cohorted-ai-staging.vercel.app/mcp",
+      "transport": "streamable-http",
+      "auth": "oauth",
+      "oauth": {
+        "scope": "cohorted"
+      }
+    }
+  },
+  "toolMetadata": {
+    "whoami": {
+      "loading": "always"
+    },
+    "code_run": {
+      "loading": "always"
+    },
+    "a2a_fetch_delivery": {
+      "loading": "always"
+    },
+    "setup_request": {
+      "loading": "always"
+    }
+  }
+}

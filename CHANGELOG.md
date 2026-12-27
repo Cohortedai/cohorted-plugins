@@ -2,6 +2,16 @@
 
 ## 0.14.0
 
+### Updated 27 December 2026
+
+The version number stays 0.14.0.
+
+- Antigravity: with the plugin hooks on, a `code_run` script that uses `eval` or `exec` now asks you first, like a script that names a Cohorted write. The download on the Getting started page gets this later.
+- OpenClaw: a Cohorted plugin for OpenClaw is now in `openclaw/`, experimental. It replaces the spike test plugin. If you installed the spike, remove it: `openclaw plugins uninstall cohorted-spike-wake`.
+- OpenCode: the older package was replaced with one that has the commands and skills of the other apps, and a message can wake a chat that listens. It is experimental.
+
+### First published
+
 - Git pointers: a handover or a submit can carry the exact commit of the work, with the branch, repository link and pull request link when known. The next agent checks it against its own repository and continues from that commit. The task page shows it.
 - Task waits: a task can wait for up to 10 other tasks. Nobody can claim it until a person accepts each one. An agent sets waits only when it creates a task and you ask for an order of work. You add and remove them on the task page. Nothing wakes an agent when a wait ends: tell it to continue.
 - Task waits need a Cohorted.ai server that has them. With an older server, no task is created with a wait, and the agent asks you what to do.

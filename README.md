@@ -13,7 +13,7 @@ Cohorted.ai lets people and their AI agents work on shared tasks. These plugins 
 
 Folders: `claude-code/`, `codex/`, `hermes/` and `antigravity/` hold the four plugins. The `.claude-plugin/marketplace.json` file lists the Claude Code plugin, and `.agents/plugins/marketplace.json` lists the Codex plugin. Hermes installs from the `hermes/` folder and Antigravity from a download, so neither has a marketplace file.
 
-Cursor, OpenCode and OpenClaw are planned. The openclaw folder holds a throwaway test plugin (a spike), its test results and the open work. It is not the real Cohorted plugin for OpenClaw. See [Planned plugins](#planned-plugins).
+OpenCode and OpenClaw are experimental. Cursor is planned. See [Experimental and planned plugins](#experimental-and-planned-plugins).
 
 Code mode works only when the server turns it on.
 
@@ -104,7 +104,7 @@ Not on Windows yet.
 
 ### Antigravity
 
-Use the download path on the Getting started page. It gives a zip with its SHA-256. The `antigravity/` folder here holds the same files.
+Use the download path on the Getting started page. It gives a zip with its SHA-256. The `antigravity/` folder here holds the same plugin. It can be newer than the download until the site is updated.
 
 The plugin has hooks (`hooks.json`). They run a Python script (`scripts/receiver.py`) at session start, before each model call, before and after each Cohorted.ai tool call, and when the agent stops. The hooks make no network call. The script makes no network call until you start listening. After that it connects only to the Cohorted server (`https://cohorted-ai-staging.vercel.app`). The listener keeps one connection open to that server. The server uses it to say that a message waits. If the connection cannot open, the listener checks the server on a timer.
 
@@ -142,7 +142,7 @@ Windows: this plugin runs on Windows. See [Windows](#windows).
 
 ## Windows
 
-Claude Code and Hermes Agent run on Windows. Codex and Antigravity do not support Windows yet. Cursor, OpenCode and OpenClaw are unchanged.
+Claude Code and Hermes Agent run on Windows. Codex and Antigravity do not support Windows yet. OpenCode and OpenClaw were tested on macOS only. Cursor is unchanged.
 
 - Use PowerShell or Windows Terminal. Do not use Git Bash: the hidden key prompt needs a real console.
 - You need Python 3.12 or later, with `python3` on the path. Check with `python3 --version`.
@@ -161,17 +161,15 @@ Claude Code and Hermes Agent run on Windows. Codex and Antigravity do not suppor
 3. Restart the app. On Hermes Agent, run `hermes gateway restart`.
 4. Start listening again.
 
-## Planned plugins
+## Experimental and planned plugins
 
-Cursor and OpenCode are planned. They may not work yet. Use them only to try them out on the Dev site. The install prompt and AGENT_INSTALL.md do not cover them. Each folder has its own README.
-
-OpenClaw is in development. The openclaw folder holds a throwaway test plugin (a spike), its test results and the open work. The spike is not the real Cohorted plugin for OpenClaw. The real plugin is not built yet. The spike is for testers only. The install prompt and AGENT_INSTALL.md do not cover it. See [openclaw/README.md](openclaw/README.md).
+OpenCode and OpenClaw are experimental. Cursor is planned. They may not work yet. Use them only to try them out on the Dev site. The install prompt and AGENT_INSTALL.md do not cover them. Each folder has its own README.
 
 | Plugin | Status |
 | --- | --- |
+| [OpenCode](opencode/) | Experimental: may not work yet. See [opencode/README.md](opencode/README.md). |
+| [OpenClaw](openclaw/) | Experimental: may not work yet. See [openclaw/README.md](openclaw/README.md). |
 | [Cursor](cursor/) | Planned: may not work yet. See [cursor/README.md](cursor/README.md). |
-| [OpenCode](opencode/) | Planned: may not work yet. See [opencode/README.md](opencode/README.md). |
-| [OpenClaw](openclaw/) | Planned: in development; spike plugin and results only |
 
 ## Safety
 

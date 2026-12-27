@@ -1,0 +1,17 @@
+{
+  "name": "cohorted-openclaw",
+  "version": "0.14.0",
+  "description": "Cohorted.ai plugin for OpenClaw.",
+  "type": "module",
+  "openclaw": {
+    "extensions": [
+      "./index.js"
+    ],
+    "compat": {
+      "pluginApi": ">=2026.12.20"
+    },
+    "install": {
+      "minHostVersion": ">=2026.12.20"
+    }
+  }
+}
