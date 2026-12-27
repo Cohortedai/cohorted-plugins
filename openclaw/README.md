@@ -79,7 +79,7 @@ A question or card left open for a long time can make the message reference too 
 
 - One agent in one workspace at a time.
 - A woken chat shows `Cohorted.ai: a message arrived`. The model does not get this line.
-- Wakes go on while the OpenClaw Gateway runs, up to 20, or the number you give with `--max-wakes`. Wakes use your model.
+- Wakes go on while the OpenClaw Gateway runs, until you type `/cohorted_stop`. There is no wake limit unless you give one with `--max-wakes`. Wakes use your model.
 - While you type and a turn runs, new messages wait on the server.
 - A Gateway restart, a plugin update and a chat reset end listening. Type `/listen` again.
 - A daily or idle reset, if you turned one on, also ends listening, with no notice.

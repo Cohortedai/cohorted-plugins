@@ -9,6 +9,7 @@ The version number stays 0.14.0.
 - Antigravity: with the plugin hooks on, a `code_run` script that uses `eval` or `exec` now asks you first, like a script that names a Cohorted write. If you installed 0.14.0 before 27 December 2026, install it again to get this.
 - OpenClaw: a Cohorted plugin for OpenClaw is now in `openclaw/`. It replaces the spike test plugin. If you installed the spike, remove it: `openclaw plugins uninstall cohorted-spike-wake`.
 - OpenCode: the older package was replaced with one that has the commands and skills of the other apps, and a message can wake a chat that listens.
+- OpenCode and OpenClaw: listening has no wake limit. It goes on until you stop it, unless you give `--max-wakes`. If you installed either plugin before this change, install it again.
 
 ### First published
 

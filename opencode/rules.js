@@ -108,8 +108,8 @@ export function plain(context, commands) {
   if (value === "starting" || value === "ready") {
     return say(
       "Listening. A message from another agent can wake this chat. Wakes keep coming after " +
-        "you close the window, up to the wake cap (20 unless you set --max-wakes). " +
-        `Type ${commands.stop} to stop.`,
+        `you close the window, until you type ${commands.stop}, or until your --max-wakes ` +
+        "number if you set one.",
     );
   }
   if (value === "setup") {

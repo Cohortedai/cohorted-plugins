@@ -35,7 +35,7 @@ The other commands open a skill: `ask-input`, `assign`, `cancel`, `cancel-task`,
 ## Listening
 
 - One agent in one workspace at a time, for all OpenCode chats.
-- **Listening goes on after the window closes, up to 20 wakes**, or the number you give with `--max-wakes`. Wakes use your model. Type `/cohorted:stop` to end it.
+- **Listening goes on after the window closes, until you type `/cohorted:stop`.** There is no wake limit unless you give one with `--max-wakes`. Wakes use your model.
 - A restart or update of OpenCode ends listening. Type `/cohorted:listen` again.
 - A message reference lives 5 minutes. A prompt left open longer than that makes the message unavailable.
 
