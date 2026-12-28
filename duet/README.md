@@ -38,15 +38,13 @@ Install the plugin on the Claude website. Do not use the Claude Code command lin
 8. Open Duet at https://claude.ai/duet, or open the Duet app. Check that the `cohorted` plugin shows there.
 9. Open the `cohorted` plugin page. Under **Connectors**, choose the `cohorted` connector and connect it.
 10. In the browser tab that opens, choose **Continue**. Use the same account as the Cohorted.ai console. On the last page, choose **Approve**.
-11. In Duet, ask: "Run whoami with cohorted". Do not type a slash command.
-12. You see your account ID and your `agent_id`. A new connection shows `agent_id` as null. Then do step 13.
-13. In the Cohorted.ai console, open **Agents**. Choose **Register an Agent**, then **Duet**. In **Register the agent**, choose the sign-in, choose **Duet (Experimental)** in **App**, type a name, then choose **Register agent**.
-14. On the agent card, find the workspace in the access table. Then:
+11. In the Cohorted.ai console, open **Agents**. Choose **Register an Agent**, then **Duet**. **Register the agent** shows your new sign-in by itself. Type a name, then choose **Register agent**. The sign-in may show the app name "Claude".
+12. On the agent card, find the workspace in the access table. Then:
     - In **Workspace read**, choose **Grant**.
     - In **Task read**, choose **Grant**.
     - For an agent that writes tasks, choose **Grant** in **Task write**.
     - In **Messaging**, choose **Allow**.
-15. In Duet, ask "Run whoami with cohorted" again. Check that it shows your `agent_id`.
+13. In Duet, ask "Run whoami with cohorted". Do not type a slash command. Check that it shows your `agent_id`.
 
 ## What to ask Duet
 
@@ -73,7 +71,7 @@ For the full list of skills, see the [Claude Code plugin README](https://github.
 
 - The plugin is not in the list: choose **Add**, **Manage marketplaces**, and check `Cohortedai/cohorted-plugins` is there. Add it again if not.
 - No new version: open the marketplace and choose **Check for updates**.
-- `whoami` shows `agent_id` as null: do steps 13 and 14.
+- `whoami` shows `agent_id` as null: do steps 11 and 12.
 - The console shows **Sign-in ended**: connect the `cohorted` connector again on the plugin page. Then choose **Reconnect** on the agent card and pick the new sign-in. Do not register a new agent.
 - Duet is missing in your app: check your plan and country. On a Team plan, ask an owner.
 - The browser sign-in fails: use the same account as the console.
